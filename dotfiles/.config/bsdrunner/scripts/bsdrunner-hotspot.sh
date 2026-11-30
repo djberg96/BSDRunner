@@ -18,9 +18,12 @@ fi
 iface=$(ifconfig -g wlan -l 2>/dev/null | awk '{print $1}')
 case "$iface" in ''|*[!A-Za-z0-9_.:-]*) fail 'No valid Wi-Fi interface found.' ;; esac
 network_list() {
-    wpa_cli -i "$iface" list_networks | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" | jq -Rn '[inputs | split("\t") | select(length >= 4 and (.[0] | test("^[0-9]+$"))) | {id:.[0], ssid:.[1], flags:.[3]}]'
+    wpa_cli -i "$iface" list_networks | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" | jq -Rn '[inputs | split("\t") | select(length >= 4 and (.[0] | test("^[0-9]+$"))) | {id:.[0], ssid:.[1], bssid:.[2], flags:.[3]}]'
 }
 current_id() { wpa_cli -i "$iface" status | awk -F= '$1 == "id" {print $2; exit}'; }
+current_bssid() { wpa_cli -i "$iface" status | awk -F= '$1 == "bssid" {print tolower($2); exit}'; }
+valid_bssid() { printf '%s\n' "$1" | awk '/^([[:xdigit:]][[:xdigit:]]:){5}[[:xdigit:]][[:xdigit:]]$/ { valid=1 } END { exit !valid }'; }
+set_bssid() { [ "$(privileged wpa_cli -i "$iface" set_network "$1" bssid "$2" 2>/dev/null)" = OK ]; }
 selected() { [ "$(privileged wpa_cli -i "$iface" select_network "$1" 2>/dev/null)" = OK ]; }
 wait_for() {
     attempts=0
@@ -28,7 +31,8 @@ wait_for() {
         status=$(wpa_cli -i "$iface" status 2>/dev/null || true)
         id=$(printf '%s\n' "$status" | awk -F= '$1 == "id" {print $2; exit}')
         phase=$(printf '%s\n' "$status" | awk -F= '$1 == "wpa_state" {print $2; exit}')
-        [ "$id" = "$1" ] && [ "$phase" = COMPLETED ] && return 0
+        bssid=$(printf '%s\n' "$status" | awk -F= '$1 == "bssid" {print tolower($2); exit}')
+        [ "$id" = "$1" ] && [ "$phase" = COMPLETED ] && { [ -z "${2:-}" ] || [ "$bssid" = "$2" ]; } && return 0
         attempts=$((attempts + 1))
         sleep 1
     done
@@ -42,8 +46,20 @@ restore_previous() {
     [ "$snapshot_iface" = "$iface" ] || return 1
     networks=$(network_list) || return 1
     printf '%s' "$networks" | jq -e --arg id "$previous_id" --arg ssid "$previous_ssid" 'any(.[]; .id == $id and .ssid == $ssid)' >/dev/null || return 1
-    selected "$previous_id" || return 1
-    wait_for "$previous_id" || return 1
+    previous_ap=$(jq -r '.previous_ap // ""' "$state") || return 1
+    original_bssid=$(jq -r '.previous.bssid // "any"' "$state") || return 1
+    case "$original_bssid" in any|'') original_bssid=any ;; *) valid_bssid "$original_bssid" || return 1 ;; esac
+    restored=no
+    if valid_bssid "$previous_ap" && set_bssid "$previous_id" "$previous_ap"; then
+        if selected "$previous_id" && wait_for "$previous_id" "$previous_ap"; then
+            restored=yes
+        fi
+        set_bssid "$previous_id" "$original_bssid" || return 1
+    fi
+    if [ "$restored" = no ]; then
+        selected "$previous_id" || return 1
+        wait_for "$previous_id" || return 1
+    fi
     refresh_dhcp || return 1
     # Restore only profiles that were enabled before select_network disabled them.
     jq -c '.enabled[]' "$state" | while IFS= read -r entry; do
@@ -67,9 +83,11 @@ if [ "$action" = connect ]; then
     [ ! -f "$state" ] || fail 'A previous hotspot session is pending; press F11 first.'
     previous=$(printf '%s' "$networks" | jq -c --arg id "$current" '[.[] | select(.id == $id)] | first // empty')
     [ -n "$previous" ] || fail 'Connect to your usual Wi-Fi before switching to the hotspot.'
+    previous_ap=$(current_bssid || true)
+    valid_bssid "$previous_ap" || previous_ap=''
     tmp=$(mktemp "$state_dir/restore.XXXXXXXX")
     trap 'rm -f "$tmp"' EXIT HUP INT TERM
-    printf '%s' "$networks" | jq --arg iface "$iface" --arg target "$target" --argjson previous "$previous" '{iface:$iface,target:$target,previous:$previous,enabled:[.[] | select(.flags | contains("[DISABLED]") | not) | {id,ssid}]}' > "$tmp"
+    printf '%s' "$networks" | jq --arg iface "$iface" --arg target "$target" --arg previous_ap "$previous_ap" --argjson previous "$previous" '{iface:$iface,target:$target,previous:$previous,previous_ap:$previous_ap,enabled:[.[] | select(.flags | contains("[DISABLED]") | not) | {id,ssid}]}' > "$tmp"
     mv "$tmp" "$state"
     trap - EXIT HUP INT TERM
     notify 'Connecting to the iPhone hotspot; your network will briefly disconnect.'
