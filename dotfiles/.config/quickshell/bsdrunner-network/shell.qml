@@ -594,9 +594,10 @@ ShellRoot {
         if (ssid.length === 0 || runningAction)
             return
         var password = joinPassword
+        var bssid = joinBssid
         joinSsid = ssid
         closeJoinDialog()
-        runAction("join", "Joining " + ssid, ssid, password, "")
+        runAction("join", "Joining " + ssid, ssid, password, bssid)
     }
 
     function maybeFinalizeAction() {
@@ -2289,7 +2290,7 @@ ShellRoot {
 
                             Text {
                                 width: parent.width
-                                text: root.joinBssid
+                                text: root.joinBssid.length > 0 ? "Selected access point: " + root.joinBssid : ""
                                 color: root.palette.mutedText
                                 font.pixelSize: 10
                                 elide: Text.ElideRight

@@ -1252,6 +1252,7 @@ BSSID: $target_bssid"
 $label"
         [ -n "$details" ] && output="${output}
 $details"
+        return 0
     }
 
     rollback_join() {
@@ -1339,12 +1340,23 @@ $set_output"
     fi
 
     if [ -n "$target_bssid" ]; then
+        if ! printf '%s\n' "$target_bssid" | awk '/^([[:xdigit:]][[:xdigit:]]:){5}[[:xdigit:]][[:xdigit:]]$/ { valid=1 } END { exit !valid }'; then
+            rollback_join || true
+            write_last_result error "Invalid access point address."
+            emit_action_result false "Invalid access point address." "$target_bssid"
+            exit 1
+        fi
         if [ -z "$new_network" ]; then
             previous_bssid="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' -v id="$network_id" '$1 == id { print $3; exit }')"
             changed_existing_bssid=yes
         fi
-        bssid_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "$target_bssid" 2>&1 || true)"
-        append_output "Pinned BSSID." "$bssid_output"
+        if ! bssid_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "$target_bssid" 2>&1)" || [ "$bssid_output" != OK ]; then
+            rollback_join || true
+            write_last_result error "Could not select the requested access point."
+            emit_action_result false "Could not select the requested access point." "$bssid_output"
+            exit 1
+        fi
+        append_output "Selected access point temporarily." "$bssid_output"
     fi
 
     if ! select_output="$(run_privileged wpa_cli -i "$iface" select_network "$network_id" 2>&1)" || [ "$select_output" != OK ]; then
@@ -1362,7 +1374,8 @@ $select_output"
         current="$(wpa_cli -i "$iface" status 2>/dev/null || true)"
         current_id="$(printf '%s\n' "$current" | awk -F= '$1 == "id" {print $2; exit}')"
         current_status="$(printf '%s\n' "$current" | awk -F= '$1 == "wpa_state" {print $2; exit}')"
-        if [ "$current_id" = "$network_id" ] && [ "$current_status" = "COMPLETED" ]; then
+        current_bssid="$(printf '%s\n' "$current" | awk -F= '$1 == "bssid" {print tolower($2); exit}')"
+        if [ "$current_id" = "$network_id" ] && [ "$current_status" = "COMPLETED" ] && { [ -z "$target_bssid" ] || [ "$current_bssid" = "$(printf '%s' "$target_bssid" | tr '[:upper:]' '[:lower:]')" ]; }; then
             joined=yes
             break
         fi
@@ -1380,8 +1393,22 @@ $select_output"
         exit 1
     fi
 
+    roaming_restored=yes
+    if [ -n "$target_bssid" ]; then
+        if ! bssid_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "${previous_bssid:-any}" 2>&1)" || [ "$bssid_output" != OK ]; then
+            roaming_restored=no
+        else
+            append_output "Restored the previous roaming setting." "$bssid_output"
+        fi
+    fi
+
     dhcp_output="$(run_privileged service dhclient restart "$iface" 2>&1 || true)"
     append_output "Restarted DHCP." "$dhcp_output"
+    if [ "$roaming_restored" != yes ]; then
+        write_last_result warning "Joined $target_ssid, but could not restore its roaming setting."
+        emit_action_result true "Joined $target_ssid, but could not restore its roaming setting." "$bssid_output"
+        return
+    fi
     save_output="$(run_privileged wpa_cli -i "$iface" save_config 2>&1 || true)"
     if [ "$save_output" != OK ]; then
         append_output "Could not save Wi-Fi configuration." "$save_output"
