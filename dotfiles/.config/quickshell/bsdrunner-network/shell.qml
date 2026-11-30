@@ -2249,6 +2249,14 @@ ShellRoot {
                             }
                         }
 
+                        Text {
+                            width: parent.width
+                            visible: root.joinSsidEditable
+                            text: "Network name"
+                            color: root.palette.secondaryText
+                            font.pixelSize: 12
+                        }
+
                         Rectangle {
                             width: parent.width
                             height: root.joinSsidEditable ? 38 : 0
@@ -2275,6 +2283,13 @@ ShellRoot {
                                 onTextChanged: root.joinSsid = text
                                 onAccepted: joinPasswordInput.forceActiveFocus()
                             }
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: "Password"
+                            color: root.palette.secondaryText
+                            font.pixelSize: 12
                         }
 
                         Rectangle {

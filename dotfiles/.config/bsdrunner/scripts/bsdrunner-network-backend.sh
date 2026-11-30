@@ -214,9 +214,16 @@ band_for_channel() {
 scan_networks() {
     scan_iface="$1"
 
-    ifconfig "$scan_iface" list scan 2>/dev/null || true
-    wpa_cli -i "$scan_iface" scan_results 2>/dev/null |
-    awk -F '\t' '
+    # ifconfig can truncate non-ASCII names into hexadecimal. Prefer the full
+    # wpa_cli name for those entries, then keep ifconfig signal information for
+    # the remaining access points.
+    wpa_scan="$(wpa_cli -i "$scan_iface" scan_results 2>/dev/null || true)"
+    format_wpa_scan() {
+        only_escaped="$1"
+        printf '%s\n' "$wpa_scan" |
+        awk -F '\t' -v escaped="$only_escaped" 'NR > 1 && (escaped != "yes" || $5 ~ /\\x[[:xdigit:]][[:xdigit:]]/) {print}' |
+        sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" |
+        awk -F '\t' '
         function channel(freq) {
             if (freq == 2484)
                 return 14
@@ -227,7 +234,6 @@ scan_networks() {
             return "?"
         }
 
-        NR == 1 { next }
         NF >= 5 {
             ssid = $5
             for (i = 6; i <= NF; i++)
@@ -239,7 +245,11 @@ scan_networks() {
             gsub(/[][]/, "", flags)
             printf "%s %s %s 54M %s:-96 100 %s\n", ssid, $1, channel($2), $3, flags
         }
-    '
+        '
+    }
+    format_wpa_scan yes
+    ifconfig "$scan_iface" list scan 2>/dev/null || true
+    format_wpa_scan all
 }
 
 emit_scan_json() {
@@ -1174,9 +1184,10 @@ join_network() {
     fi
 
     old_network="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' '$4 ~ /\[CURRENT\]/ { print $1; exit }')"
-    existing_network="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $1; exit }')"
+    existing_network="$(wpa_cli -i "$iface" list_networks 2>/dev/null | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $1; exit }')"
     network_id=""
     new_network=""
+    network_switched=no
     changed_existing_bssid=no
     previous_bssid=""
     output="Target: $target_ssid"
@@ -1193,17 +1204,33 @@ $details"
     }
 
     rollback_join() {
+        restored=no
+        if [ "$network_switched" = yes ] && [ -n "$old_network" ]; then
+            reply="$(run_privileged wpa_cli -i "$iface" select_network "$old_network" 2>/dev/null || true)"
+        else
+            reply=""
+        fi
         if [ -n "$new_network" ]; then
             run_privileged wpa_cli -i "$iface" remove_network "$new_network" >/dev/null 2>&1 || true
         fi
         if [ "$changed_existing_bssid" = "yes" ] && [ -n "$network_id" ]; then
             run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "${previous_bssid:-any}" >/dev/null 2>&1 || true
         fi
-        run_privileged wpa_cli -i "$iface" enable_network all >/dev/null 2>&1 || true
-        if [ -n "$old_network" ]; then
-            run_privileged wpa_cli -i "$iface" select_network "$old_network" >/dev/null 2>&1 || true
-            run_privileged wpa_cli -i "$iface" reassociate >/dev/null 2>&1 || true
+        if [ "$network_switched" = no ]; then
+            return 0
         fi
+        [ "$reply" = OK ] || return 1
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+            status="$(wpa_cli -i "$iface" status 2>/dev/null || true)"
+            restored_id="$(printf '%s\n' "$status" | awk -F= '$1 == "id" {print $2; exit}')"
+            restored_state="$(printf '%s\n' "$status" | awk -F= '$1 == "wpa_state" {print $2; exit}')"
+            if [ "$restored_id" = "$old_network" ] && [ "$restored_state" = COMPLETED ]; then
+                restored=yes
+                break
+            fi
+            sleep 1
+        done
+        [ "$restored" = yes ]
     }
 
     if [ -n "$passphrase" ] || [ -z "$existing_network" ]; then
@@ -1221,8 +1248,8 @@ $details"
         fi
 
         network_id="$new_network"
-        if ! set_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" ssid "\"$target_ssid\"" 2>&1)"; then
-            rollback_join
+        if ! set_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" ssid "\"$target_ssid\"" 2>&1)" || [ "$set_output" != OK ]; then
+            rollback_join || true
             write_last_result error "Could not set Wi-Fi SSID."
             emit_action_result false "Could not set Wi-Fi SSID." "$output
 $set_output"
@@ -1231,16 +1258,16 @@ $set_output"
         append_output "Created temporary profile $network_id." "$set_output"
 
         if [ -n "$passphrase" ]; then
-            if ! set_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" psk "\"$passphrase\"" 2>&1)"; then
-                rollback_join
+            if ! set_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" psk "\"$passphrase\"" 2>&1)" || [ "$set_output" != OK ]; then
+                rollback_join || true
                 write_last_result error "Could not set Wi-Fi password."
                 emit_action_result false "Could not set Wi-Fi password." "$output
 $set_output"
                 exit 1
             fi
         else
-            if ! set_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" key_mgmt NONE 2>&1)"; then
-                rollback_join
+            if ! set_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" key_mgmt NONE 2>&1)" || [ "$set_output" != OK ]; then
+                rollback_join || true
                 write_last_result error "Could not set Wi-Fi security."
                 emit_action_result false "Could not set Wi-Fi security." "$output
 $set_output"
@@ -1269,23 +1296,22 @@ $set_output"
         append_output "Pinned BSSID." "$bssid_output"
     fi
 
-    if ! select_output="$(run_privileged wpa_cli -i "$iface" select_network "$network_id" 2>&1)"; then
-        rollback_join
+    if ! select_output="$(run_privileged wpa_cli -i "$iface" select_network "$network_id" 2>&1)" || [ "$select_output" != OK ]; then
+        rollback_join || true
         write_last_result error "Could not select Wi-Fi network."
         emit_action_result false "Could not select Wi-Fi network." "$output
 $select_output"
         exit 1
     fi
+    network_switched=yes
     append_output "Selected network." "$select_output"
-    run_privileged wpa_cli -i "$iface" scan >/dev/null 2>&1 || true
-    run_privileged wpa_cli -i "$iface" reassociate >/dev/null 2>&1 || true
 
     joined=no
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        current="$(iface_config "$iface")"
-        current_ssid="$(ssid_from_config "$current")"
-        current_status="$(printf '%s\n' "$current" | awk '/status:/{print $2; exit}')"
-        if [ "$current_ssid" = "$target_ssid" ] && [ "$current_status" = "associated" ]; then
+        current="$(wpa_cli -i "$iface" status 2>/dev/null || true)"
+        current_id="$(printf '%s\n' "$current" | awk -F= '$1 == "id" {print $2; exit}')"
+        current_status="$(printf '%s\n' "$current" | awk -F= '$1 == "wpa_state" {print $2; exit}')"
+        if [ "$current_id" = "$network_id" ] && [ "$current_status" = "COMPLETED" ]; then
             joined=yes
             break
         fi
@@ -1293,15 +1319,25 @@ $select_output"
     done
 
     if [ "$joined" != "yes" ]; then
-        rollback_join
-        write_last_result warning "Wi-Fi join failed; restored previous network."
-        emit_action_result false "Wi-Fi join failed; restored previous network." "$output"
+        if rollback_join; then
+            message="Wi-Fi join failed; restored previous network."
+        else
+            message="Wi-Fi join failed; could not confirm the previous connection. Use wireless recovery if needed."
+        fi
+        write_last_result warning "$message"
+        emit_action_result false "$message" "$output"
         exit 1
     fi
 
     dhcp_output="$(run_privileged service dhclient restart "$iface" 2>&1 || true)"
     append_output "Restarted DHCP." "$dhcp_output"
     save_output="$(run_privileged wpa_cli -i "$iface" save_config 2>&1 || true)"
+    if [ "$save_output" != OK ]; then
+        append_output "Could not save Wi-Fi configuration." "$save_output"
+        write_last_result warning "Joined $target_ssid, but the Wi-Fi profile could not be saved."
+        emit_action_result true "Joined $target_ssid, but the Wi-Fi profile could not be saved." "$output"
+        return
+    fi
     append_output "Saved Wi-Fi configuration." "$save_output"
 
     write_last_result success "Joined $target_ssid."
