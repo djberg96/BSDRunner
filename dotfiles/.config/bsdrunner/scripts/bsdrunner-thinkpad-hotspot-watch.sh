@@ -18,7 +18,14 @@ case "${1:-}" in
                 if ps ax -o stat= -o comm= | awk '$1 !~ /^Z/ && $2 == "hyprlock" {found=1} END {exit found ? 0 : 1}'; then
                     continue
                 fi
-                sh "${BSDRUNNER_HOTSPOT_SCRIPT:-$HOME/.config/bsdrunner/scripts/bsdrunner-hotspot.sh}" "$action" || true
+                case "$action" in
+                    connect) prompt='Switch to iPhone hotspot?'; confirm='Connect to iPhone hotspot' ;;
+                    restore) prompt='Restore previous Wi-Fi network?'; confirm='Restore previous Wi-Fi' ;;
+                esac
+                choice=$(printf '%s\n' 'Cancel' "$confirm" | rofi -dmenu -no-custom -p "$prompt") || choice=''
+                if [ "$choice" = "$confirm" ]; then
+                    sh "${BSDRUNNER_HOTSPOT_SCRIPT:-$HOME/.config/bsdrunner/scripts/bsdrunner-hotspot.sh}" "$action" || true
+                fi
             fi
         done
         ;;

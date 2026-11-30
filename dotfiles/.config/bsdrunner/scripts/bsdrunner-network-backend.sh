@@ -119,7 +119,7 @@ default_iface() {
 }
 
 iface_config() {
-    ifconfig "$1" 2>/dev/null || true
+    LC_ALL=C.UTF-8 ifconfig "$1" 2>/dev/null || true
 }
 
 ssid_from_config() {
@@ -1116,8 +1116,8 @@ pin_network() {
         exit 1
     fi
 
-    network_id="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $1; exit }')"
-    previous_bssid="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $3; exit }')"
+    network_id="$(wpa_cli -i "$iface" list_networks 2>/dev/null | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $1; exit }')"
+    previous_bssid="$(wpa_cli -i "$iface" list_networks 2>/dev/null | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $3; exit }')"
     if [ -z "$network_id" ]; then
         write_last_result error "Wi-Fi network is not saved."
         emit_action_result false "Wi-Fi network is not saved." "$target_ssid"
@@ -1196,7 +1196,7 @@ unpin_network() {
         exit 1
     fi
 
-    network_id="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $1; exit }')"
+    network_id="$(wpa_cli -i "$iface" list_networks 2>/dev/null | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $1; exit }')"
     if [ -z "$network_id" ]; then
         write_last_result error "Wi-Fi network is not saved."
         emit_action_result false "Wi-Fi network is not saved." "$target_ssid"

@@ -59,6 +59,12 @@ cat > "$work/launcher" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$1" >> "$TEST_ROOT/events"
 EOF
+cat > "$work/bin/rofi" <<'EOF'
+#!/bin/sh
+cat > "$TEST_ROOT/menu"
+[ "${TEST_DISMISS:-no}" = no ] || exit 1
+printf '%s\n' "${TEST_CHOICE:-Cancel}"
+EOF
 chmod +x "$work/bin/"* "$work/launcher"
 export TEST_ROOT="$work" BSDRUNNER_HOTSPOT_PATH="$work/bin:/usr/local/bin:/usr/bin:/bin" BSDRUNNER_HOTSPOT_STATE_DIR="$work/state" BSDRUNNER_HOTSPOT_CONFIG="$work/config.json" BSDRUNNER_HOTSPOT_WAIT_SECONDS=2
 printf '%s\n' '{"ssid":"Daniel’s iPhone"}' > "$work/config.json"
@@ -82,6 +88,14 @@ printf '{"ssid":"Missing"}\n' > "$work/config.json"
 : > "$work/calls"
 if sh "$backend" connect 2>/dev/null; then printf 'Missing profile was accepted\n' >&2; exit 1; fi
 [ ! -s "$work/calls" ]
-printf '%s\n' '!system=ACPI subsystem=IBM notify=0x18' '!system=ACPI subsystem=IBM notify=0x19' '!system=ACPI subsystem=OTHER notify=0x18' | BSDRUNNER_HOTSPOT_SCRIPT="$work/launcher" sh "$watcher" --events
+export BSDRUNNER_HOTSPOT_SCRIPT="$work/launcher" BSDRUNNER_HOTSPOT_WATCH_PATH="$work/bin:/usr/local/bin:/usr/bin:/bin"
+: > "$work/events"
+printf '%s\n' '!system=ACPI subsystem=IBM notify=0x18' '!system=ACPI subsystem=IBM notify=0x19' | sh "$watcher" --events
+[ ! -s "$work/events" ]
+[ "$(head -n 1 "$work/menu")" = Cancel ]
+printf '%s\n' '!system=ACPI subsystem=IBM notify=0x18' | TEST_DISMISS=yes sh "$watcher" --events
+[ ! -s "$work/events" ]
+printf '%s\n' '!system=ACPI subsystem=IBM notify=0x18' | TEST_CHOICE='Connect to iPhone hotspot' sh "$watcher" --events
+printf '%s\n' '!system=ACPI subsystem=IBM notify=0x19' '!system=ACPI subsystem=OTHER notify=0x19' | TEST_CHOICE='Restore previous Wi-Fi' sh "$watcher" --events
 [ "$(cat "$work/events")" = "$(printf 'connect\nrestore')" ]
 printf 'Hotspot tests passed.\n'

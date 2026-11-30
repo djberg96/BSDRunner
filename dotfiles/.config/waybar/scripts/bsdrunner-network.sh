@@ -29,7 +29,7 @@ default_iface() {
 }
 
 iface_config() {
-    ifconfig "$1" 2>/dev/null || true
+    LC_ALL=C.UTF-8 ifconfig "$1" 2>/dev/null || true
 }
 
 ssid_from_config() {
