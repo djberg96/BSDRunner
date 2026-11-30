@@ -903,6 +903,54 @@ emit_dns_policy_json() {
     printf ']}'
 }
 
+bluetooth_node() {
+    hccontrol read_node_list 2>/dev/null | awk '$1 ~ /^[[:alnum:]_]+hci$/ { print $1; exit }'
+}
+
+bluetooth_scan_flags() {
+    hccontrol -n "$1" read_scan_enable 2>/dev/null | sed -n 's/.*\[0x\([0-3]\)\].*/\1/p' | head -n 1
+}
+
+emit_bluetooth_json() {
+    bt_node="$(bluetooth_node)"
+    bt_flags=""
+    [ -z "$bt_node" ] || bt_flags="$(bluetooth_scan_flags "$bt_node")"
+    case "$bt_flags" in
+        0|2) printf '{"available":true,"discoverable":false,"node":%s}' "$(json_string "$bt_node")" ;;
+        1|3) printf '{"available":true,"discoverable":true,"node":%s}' "$(json_string "$bt_node")" ;;
+        *) printf '{"available":false,"discoverable":false,"node":%s}' "$(json_string "$bt_node")" ;;
+    esac
+}
+
+set_bluetooth_visibility() {
+    case "$1" in
+        show) bt_visibility_bit=1; bt_message="Bluetooth is visible to nearby devices." ;;
+        hide) bt_visibility_bit=0; bt_message="Bluetooth is hidden from nearby devices." ;;
+        *) emit_action_result false "Invalid Bluetooth visibility setting." ""; return 1 ;;
+    esac
+    bt_node="$(bluetooth_node)"
+    bt_flags=""
+    [ -z "$bt_node" ] || bt_flags="$(bluetooth_scan_flags "$bt_node")"
+    case "$bt_flags" in
+        0|1|2|3) ;;
+        *) emit_action_result false "Bluetooth is unavailable." "Check that the Bluetooth controller is powered on."; return 1 ;;
+    esac
+    bt_target=$(( (bt_flags & 2) | bt_visibility_bit ))
+    if [ "$bt_target" -ne "$bt_flags" ]; then
+        if ! bt_output="$(run_privileged hccontrol -n "$bt_node" write_scan_enable "$bt_target" 2>&1)"; then
+            emit_action_result false "Could not change Bluetooth visibility." "$bt_output"
+            return 1
+        fi
+    fi
+    bt_actual="$(bluetooth_scan_flags "$bt_node")"
+    if [ "$bt_actual" != "$bt_target" ]; then
+        emit_action_result false "Could not confirm Bluetooth visibility." "The controller did not report the requested setting."
+        return 1
+    fi
+    write_last_result success "$bt_message"
+    emit_action_result true "$bt_message" ""
+}
+
 emit_snapshot() {
     iface="$(active_iface)"
     ifconfig_output=""
@@ -943,6 +991,9 @@ emit_snapshot() {
         "$(json_string "$media")" \
         "$(json_string "$roaming")"
     printf '"route":{"gateway":%s,"interface":%s},' "$(json_string "$router")" "$(json_string "$route_iface")"
+    printf '"bluetooth":'
+    emit_bluetooth_json
+    printf ','
     printf '"tools":{"mdo":%s,"wpa_supplicant":%s,"dhclient":%s,"rofi":%s},' \
         "$(json_bool command -v mdo)" \
         "$(json_bool command -v wpa_supplicant)" \
@@ -1347,6 +1398,9 @@ $select_output"
 case "$action" in
     snapshot)
         emit_snapshot
+        ;;
+    bluetooth-visibility)
+        set_bluetooth_visibility "$action_arg"
         ;;
     drill)
         drill_lookup "$action_arg"

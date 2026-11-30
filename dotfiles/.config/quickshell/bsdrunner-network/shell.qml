@@ -35,6 +35,7 @@ ShellRoot {
     property string joinBssid: ""
     property string joinPassword: ""
     property var interfaceInfo: ({})
+    property var bluetoothInfo: ({})
     property var routeInfo: ({})
     property var tools: ({})
     property var scanRows: []
@@ -447,6 +448,7 @@ ShellRoot {
 
         if (payload && payload.ok && snapshotExitCode === 0) {
             interfaceInfo = payload.interface || {}
+            bluetoothInfo = payload.bluetooth || {}
             routeInfo = payload.route || {}
             tools = payload.tools || {}
             scanRows = payload.scan || []
@@ -782,13 +784,38 @@ ShellRoot {
                                     font.bold: true
                                 }
 
-                                Text {
+                                Row {
                                     width: parent.width
-                                    text: root.ifaceValue("name") + (root.ifaceValue("parent").length > 0 ? " on " + root.ifaceValue("parent") : "")
-                                    color: root.palette.secondaryText
-                                    font.pixelSize: 13
-                                    font.bold: true
-                                    elide: Text.ElideRight
+                                    height: 18
+                                    spacing: 4
+
+                                    Text {
+                                        width: parent.width - (mediaInfoIcon.visible ? mediaInfoIcon.width + parent.spacing : 0)
+                                        text: root.ifaceValue("name") + (root.ifaceValue("parent").length > 0 ? " on " + root.ifaceValue("parent") : "")
+                                        color: root.palette.secondaryText
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        id: mediaInfoIcon
+                                        visible: root.ifaceValue("media").length > 0
+                                        width: 18
+                                        height: 18
+                                        text: "ⓘ"
+                                        color: root.palette.accent
+                                        font.pixelSize: 15
+                                        horizontalAlignment: Text.AlignHCenter
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.WhatsThisCursor
+                                            onEntered: root.showTooltipForItem(mediaInfoIcon, "Wi-Fi link: " + root.ifaceValue("media"))
+                                            onExited: root.hideFeatureTooltip()
+                                        }
+                                    }
                                 }
 
                                 Text {
@@ -982,15 +1009,35 @@ ShellRoot {
                         }
                     }
 
-                    Text {
-                        width: parent.width - 532
+                    Rectangle {
+                        id: bluetoothButton
+                        readonly property bool actionEnabled: root.bluetoothInfo.available === true && !root.runningAction && !root.loading
+                        width: 222
                         height: parent.height
-                        verticalAlignment: Text.AlignVCenter
-                        text: root.ifaceValue("media")
-                        color: root.palette.mutedText
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
+                        radius: 8
+                        color: bluetoothMouse.containsMouse && actionEnabled ? root.palette.cardHover : root.palette.cardBackground
+                        border.width: 1
+                        border.color: root.bluetoothInfo.discoverable ? root.palette.accent : root.palette.panelBorder
+                        opacity: actionEnabled ? 1.0 : 0.5
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: root.bluetoothInfo.available !== true ? "Bluetooth: Unavailable" : "Bluetooth: " + (root.bluetoothInfo.discoverable ? "Visible" : "Hidden")
+                            color: root.palette.primaryText
+                            font.pixelSize: 13
+                            font.bold: true
+                        }
+
+                        MouseArea {
+                            id: bluetoothMouse
+                            anchors.fill: parent
+                            enabled: bluetoothButton.actionEnabled
+                            hoverEnabled: enabled
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.runAction("bluetooth-visibility", root.bluetoothInfo.discoverable ? "Hiding Bluetooth" : "Making Bluetooth visible", root.bluetoothInfo.discoverable ? "hide" : "show")
+                        }
                     }
+
                 }
 
                 Row {
