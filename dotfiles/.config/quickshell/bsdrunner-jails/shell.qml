@@ -2540,11 +2540,19 @@ ShellRoot {
                                 clip: true
                                 interactive: false
 
+                                function scrollWheel(event) {
+                                    var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y
+                                    contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY - delta))
+                                    event.accepted = true
+                                }
+
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: ScrollBar.AsNeeded
+                                }
+
                                 WheelHandler {
-                                    onWheel: function(event) {
-                                        jailListFlick.contentY = Math.max(0, Math.min(Math.max(0, jailListFlick.contentHeight - jailListFlick.height), jailListFlick.contentY - event.angleDelta.y))
-                                        event.accepted = true
-                                    }
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: function(event) { jailListFlick.scrollWheel(event) }
                                 }
 
                                 Timer {
@@ -2647,6 +2655,7 @@ ShellRoot {
                                                 preventStealing: true
                                                 cursorShape: jailRow.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                                 property real pressY: 0
+                                                onWheel: function(wheel) { jailListFlick.scrollWheel(wheel) }
                                                 onPressed: function(mouse) {
                                                     pressY = mapToItem(jailListColumn, mouse.x, mouse.y).y
                                                 }
