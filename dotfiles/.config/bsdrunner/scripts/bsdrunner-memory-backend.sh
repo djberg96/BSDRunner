@@ -304,7 +304,7 @@ write_private_json_totals() {
             (.kve_private_resident // .private_resident // .pres // .pv_resident // 0) as $private |
             [
                 $pid,
-                (if $resident > 0 and $private > $resident then $resident else $private end)
+                (if $private > $resident then $resident else $private end)
             ] |
             @tsv
         ' "$procstat_json_file" |
@@ -325,7 +325,7 @@ write_private_json_totals() {
                     }
 
                     name = process_name[pid]
-                    private_total[name] += private_pages * page_kb
+                    private_by_pid[pid] += private_pages * page_kb
                     if (!seen_pid[name, pid]) {
                         process_count[name] += 1
                         rss_total[name] += rss_kb[pid]
@@ -335,6 +335,10 @@ write_private_json_totals() {
                 }
 
                 END {
+                    for (pid in private_by_pid) {
+                        name = process_name[pid]
+                        private_total[name] += (private_by_pid[pid] > rss_kb[pid] ? rss_kb[pid] : private_by_pid[pid])
+                    }
                     for (name in private_total) {
                         printf "%d\t%s\t%.1f\t%d\t%d\n", private_total[name], name, cpu_total[name], process_count[name], rss_total[name]
                     }
@@ -458,7 +462,7 @@ write_private_pid_jq_totals() {
                         def private_pages:
                             (.kve_resident // .resident // .res // 0) as $resident |
                             (.kve_private_resident // .private_resident // .pres // .pv_resident // 0) as $private |
-                            if $resident > 0 and $private > $resident then $resident else $private end;
+                            if $private > $resident then $resident else $private end;
 
                         def mapping_pages($mapping):
                             $mapping | private_pages;
@@ -497,6 +501,9 @@ write_private_pid_jq_totals() {
             esac
 
             private_kb="$(awk -v pages="$private_pages" -v page_kb="$pages_kb" 'BEGIN { printf "%.0f", pages * page_kb }')"
+            if [ "$private_kb" -gt "$rss_kb" ]; then
+                private_kb="$rss_kb"
+            fi
             if [ "$private_kb" -le 0 ]; then
                 continue
             fi
