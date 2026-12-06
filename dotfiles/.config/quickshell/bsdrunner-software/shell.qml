@@ -1481,26 +1481,6 @@ ShellRoot {
                                             }
                                         }
                                     }
-
-                                    Rectangle {
-                                        visible: packageFlickable.contentHeight > packageFlickable.height
-                                        anchors.top: parent.top
-                                        anchors.right: parent.right
-                                        anchors.bottom: parent.bottom
-                                        width: 6
-                                        radius: 3
-                                        color: root.palette.frameBorder
-                                        opacity: 0.32
-
-                                        Rectangle {
-                                            width: parent.width
-                                            radius: 3
-                                            color: root.palette.accent
-                                            opacity: 0.78
-                                            height: Math.max(36, parent.height * (packageFlickable.height / Math.max(packageFlickable.contentHeight, 1)))
-                                            y: (parent.height - height) * (packageFlickable.contentY / Math.max(packageFlickable.contentHeight - packageFlickable.height, 1))
-                                        }
-                                    }
                                 }
                             }
                         }
