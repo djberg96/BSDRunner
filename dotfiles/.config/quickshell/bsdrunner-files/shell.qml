@@ -42,6 +42,7 @@ ShellRoot {
     property int historyIndex: -1
     property string queuedPath: ""
     property bool queuedHistory: true
+    property string pendingSnapshotPath: ""
     property string snapshotStdoutText: ""
     property string snapshotStderrText: ""
     property int snapshotExitCode: 0
@@ -439,14 +440,12 @@ ShellRoot {
             return
         }
 
-        currentPathRef = nextPath
-        currentPath = nextPath
-        pathInputText = nextPath.indexOf("@hex:") === 0 ? currentPath : nextPath
+        pendingSnapshotPath = nextPath
         selectedPath = ""
         detailsOpen = false
         loading = true
         statusTone = "info"
-        statusMessage = "Loading " + nextPath
+        statusMessage = "Loading folder..."
         snapshotStdoutText = ""
         snapshotStderrText = ""
         snapshotExitCode = 0
@@ -858,7 +857,7 @@ ShellRoot {
             return
         pendingOpenPath = path
         statusTone = "info"
-        statusMessage = "Opening " + path
+        statusMessage = "Opening file..."
         openStdoutText = ""
         openStderrText = ""
         openExitCode = 0
@@ -889,8 +888,6 @@ ShellRoot {
             statusMessage = payload && payload.message
                 ? payload.message
                 : (stderrText && stderrText.trim().length > 0 ? stderrText.trim() : "Unable to load directory.")
-            entries = []
-            shortcuts = []
         } else {
             currentPath = payload.path || currentPath
             currentPathRef = payload.path_token || currentPath
@@ -899,8 +896,6 @@ ShellRoot {
             pathInputText = currentPath
             entries = payload.entries || []
             shortcuts = payload.shortcuts || []
-            if (historyIndex >= 0 && historyIndex < history.length)
-                history[historyIndex] = currentPath
             rememberPath(currentPath)
             statusTone = "info"
             statusMessage = payload.message || "Loaded " + currentPath
@@ -1031,7 +1026,7 @@ ShellRoot {
             return
         }
         if (!entryByPath(selectedPath)) {
-            selectedPath = visibleEntries[0].path
+            selectedPath = entryRef(visibleEntries[0])
             detailsOpen = false
         }
     }
@@ -1069,7 +1064,7 @@ ShellRoot {
             "sh",
             root.backendScript,
             "snapshot",
-            root.currentPathRef
+            root.pendingSnapshotPath
         ]
 
         stdout: StdioCollector {

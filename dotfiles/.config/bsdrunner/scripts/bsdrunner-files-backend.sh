@@ -287,9 +287,7 @@ launch_image_fallback() {
 entry_json_line() {
     entry="$1"
     name="${entry##*/}"
-    display_name="$(safe_bytes_label "$name")"
-    display_path="$(safe_bytes_label "$entry")"
-    token="$(path_token "$entry")"
+    entry_hex="$(path_hex "$entry")"
     kind="$(entry_kind "$entry")"
     hidden=false
     case "$name" in
@@ -298,11 +296,10 @@ entry_json_line() {
 
     if [ "$kind" = "directory" ]; then
         bytes=0
-        label="Folder"
     else
         bytes="$(stat_size "$entry")"
-        label="$(size_label "$bytes")"
     fi
+    mtime="$(stat_mtime "$entry")"
 
     readable=false
     writable=false
@@ -314,21 +311,46 @@ entry_json_line() {
     sort_kind=1
     [ "$kind" = "directory" ] && sort_kind=0
 
-    printf '%s\t%s\t' "$sort_kind" "$(printf '%s' "$display_name" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
-    printf '{"name":%s,' "$(json_string "$display_name")"
-    printf '"display_name":%s,' "$(json_string "$display_name")"
-    printf '"path":%s,' "$(json_string "$display_path")"
-    printf '"display_path":%s,' "$(json_string "$display_path")"
-    printf '"path_token":%s,' "$(json_string "$token")"
-    printf '"kind":%s,' "$(json_string "$kind")"
-    printf '"hidden":%s,' "$hidden"
-    printf '"size_bytes":%s,' "$bytes"
-    printf '"size_label":%s,' "$(json_string "$label")"
-    printf '"mtime_label":%s,' "$(json_string "$(stat_mtime "$entry")")"
-    printf '"readable":%s,' "$readable"
-    printf '"writable":%s,' "$writable"
-    printf '"executable":%s}' "$executable"
-    printf '\n'
+    LC_ALL=C awk -v hex="$entry_hex" -v kind="$kind" -v hidden="$hidden" \
+        -v bytes="$bytes" -v mtime="$mtime" -v readable="$readable" \
+        -v writable="$writable" -v executable="$executable" -v sort_kind="$sort_kind" '
+        function label(value,    i, pair, n, result) {
+            result = ""
+            for (i = 1; i <= length(value); i += 2) {
+                pair = substr(value, i, 2)
+                n = (index("0123456789abcdef", substr(pair, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(pair, 2, 1)) - 1
+                if (n >= 32 && n <= 126 && n != 92)
+                    result = result sprintf("%c", n)
+                else
+                    result = result "\\x" pair
+            }
+            return result
+        }
+        function quote(value) {
+            gsub(/\\/, "\\\\", value)
+            gsub(/"/, "\\\"", value)
+            return "\"" value "\""
+        }
+        BEGIN {
+            name_hex = ""
+            for (i = 1; i <= length(hex); i += 2) {
+                pair = substr(hex, i, 2)
+                name_hex = pair == "2f" ? "" : name_hex pair
+            }
+            name = label(name_hex)
+            path = label(hex)
+            size = bytes + 0
+            split("B KiB MiB GiB TiB", units, " ")
+            unit = 1
+            while (size >= 1024 && unit < 5) { size /= 1024; unit++ }
+            size_label = kind == "directory" ? "Folder" : (unit == 1 ? sprintf("%d B", size) : sprintf("%.1f %s", size, units[unit]))
+            printf "%s\t%s\t", sort_kind, tolower(name)
+            printf "{\"name\":%s,\"display_name\":%s,\"path\":%s,\"display_path\":%s,", quote(name), quote(name), quote(path), quote(path)
+            printf "\"path_token\":%s,\"kind\":%s,\"hidden\":%s,", quote("@hex:" hex), quote(kind), hidden
+            printf "\"size_bytes\":%s,\"size_label\":%s,\"mtime_label\":%s,", bytes, quote(size_label), quote(mtime)
+            printf "\"readable\":%s,\"writable\":%s,\"executable\":%s}\n", readable, writable, executable
+        }
+    '
 }
 
 shortcut_json_line() {
