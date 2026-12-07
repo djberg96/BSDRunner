@@ -2434,9 +2434,8 @@ ShellRoot {
                             hoverEnabled: false
                             propagateComposedEvents: true
                             onClicked: function(mouse) {
-                                var listX = mouse.x - entryList.x
-                                var listY = mouse.y - entryList.y
-                                var index = entryList.indexAt(listX, listY)
+                                var listPoint = listPanel.mapToItem(entryList.contentItem, mouse.x, mouse.y)
+                                var index = entryList.indexAt(listPoint.x, listPoint.y)
                                 var point = listPanel.mapToItem(contentRoot, mouse.x, mouse.y)
 
                                 if (index >= 0 && index < root.visibleEntries.length) {

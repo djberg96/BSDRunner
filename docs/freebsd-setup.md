@@ -41,7 +41,15 @@ sudo pkg install \
 ```
 
 BSDRunner Files uses `xdg-open` from `xdg-utils` to open files with their
-default applications.
+default applications. For a lightweight Wayland image viewer, install `imv`:
+
+```sh
+sudo pkg install imv
+```
+
+BSDRunner Files prefers `imv` for common image formats when it is installed;
+other installed image applications and the desktop opener are fallbacks. Press
+`q` to close the viewer.
 
 For the graphical Wayland login path, also install:
 

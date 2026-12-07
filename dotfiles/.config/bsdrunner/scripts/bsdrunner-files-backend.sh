@@ -211,8 +211,9 @@ entry_kind() {
 }
 
 is_image_path() {
-    case "${1##*.}" in
-        png|PNG|jpg|JPG|jpeg|JPEG|gif|GIF|webp|WEBP|bmp|BMP|tif|TIF|tiff|TIFF|svg|SVG)
+    extension="$(printf '%s' "${1##*.}" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+    case "$extension" in
+        png|jpg|jpeg|gif|webp|bmp|tif|tiff|svg)
             return 0
             ;;
         *)
@@ -261,16 +262,16 @@ launch_image_fallback() {
     target="$1"
 
     for opener in \
-        gimp \
-        krita \
-        gwenview \
+        imv \
         ristretto \
         eog \
         loupe \
-        imv \
+        gwenview \
         nsxiv \
         sxiv \
         feh \
+        gimp \
+        krita \
         firefox
     do
         command -v "$opener" >/dev/null 2>&1 || continue
@@ -548,7 +549,7 @@ open_path() {
     fi
 
     if is_image_path "$target"; then
-        json_error "No application is associated with ${target##*/}. Install an image app such as gimp, gwenview, imv, or feh."
+        json_error "Unable to open ${target##*/}. Install an image viewer such as imv."
         exit 1
     fi
 
