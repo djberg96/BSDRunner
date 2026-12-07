@@ -234,34 +234,38 @@ write_user_chrome() {
     border-radius: 8px 8px 0 0 !important;
     margin-block: 5px 0 !important;
     margin-inline: 2px !important;
-    background-color: color-mix(in srgb, var(--bsdrunner-surface) 18%, transparent) !important;
-    outline: 1px solid color-mix(in srgb, #ffffff 46%, transparent) !important;
+    background-color: color-mix(in srgb, var(--bsdrunner-nav-chrome-bg) 55%, transparent) !important;
+    outline: 1px solid color-mix(in srgb, #ffffff 24%, transparent) !important;
     outline-offset: -1px !important;
     box-shadow: none !important;
 }
 
-.tabbrowser-tab[selected="true"] .tab-background {
-    background-color: var(--bsdrunner-surface) !important;
+.tabbrowser-tab[visuallyselected] .tab-background {
+    background-color: color-mix(in srgb, var(--bsdrunner-surface) 50%, var(--bsdrunner-tab-chrome-bg)) !important;
     border-top: 3px solid var(--bsdrunner-accent) !important;
-    outline: 1px solid color-mix(in srgb, var(--bsdrunner-accent) 42%, transparent) !important;
+    outline: 1px solid color-mix(in srgb, var(--bsdrunner-surface) 60%, var(--bsdrunner-tab-chrome-bg)) !important;
     outline-offset: -1px !important;
     box-shadow: 0 -1px 0 color-mix(in srgb, #ffffff 35%, transparent) inset !important;
 }
 
-.tabbrowser-tab:hover .tab-background {
-    background-color: color-mix(in srgb, var(--bsdrunner-surface) 72%, transparent) !important;
-    outline-color: color-mix(in srgb, #ffffff 76%, var(--bsdrunner-accent)) !important;
+.tabbrowser-tab:not([visuallyselected]):hover .tab-background {
+    background-color: color-mix(in srgb, var(--bsdrunner-nav-chrome-bg) 75%, transparent) !important;
+    outline-color: color-mix(in srgb, #ffffff 65%, transparent) !important;
 }
 
 .tabbrowser-tab .tab-label,
-.tabbrowser-tab .tab-secondary-label,
-.tabbrowser-tab[selected="true"] .tab-label,
-.tabbrowser-tab[selected="true"] .tab-secondary-label {
-    color: var(--bsdrunner-text) !important;
+.tabbrowser-tab .tab-secondary-label {
+    color: var(--bsdrunner-chrome-text) !important;
 }
 
-.tabbrowser-tab:not([selected="true"]) .tab-content {
+.tabbrowser-tab[visuallyselected] .tab-label,
+.tabbrowser-tab[visuallyselected] .tab-secondary-label {
     color: var(--bsdrunner-text) !important;
+    font-weight: 700 !important;
+}
+
+.tabbrowser-tab:not([visuallyselected]) .tab-content {
+    color: var(--bsdrunner-chrome-text) !important;
 }
 
 #urlbar-background,
