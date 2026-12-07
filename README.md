@@ -110,6 +110,7 @@ The following have been tested in the current FreeBSD/Hyprland bring-up:
 - browser: `firefox`
 - launcher: `rofi`
 - file manager: BSDRunner Files (`quickshell` + `xdg-open`)
+- webcam viewer: `webcamoid` with the integrated Sonix camera
 
 Validated fallback:
 
@@ -118,6 +119,37 @@ Validated fallback:
 Possible lighter Qt alternative:
 
 - `pcmanfm-qt`
+
+## Webcam
+
+The ThinkPad X1 Gen 9's integrated Sonix camera works with `webcamd` and
+Webcamoid on FreeBSD 15 and Hyprland. Open the physical privacy shutter before
+testing. Install the packages and enable the service and kernel module:
+
+```sh
+mdo pkg install webcamd webcamoid
+mdo sysrc webcamd_enable=YES
+mdo sysrc kld_list+=cuse
+mdo kldload cuse
+mdo pw groupmod webcamd -m "$(whoami)"
+mdo webcamd -l
+```
+
+If `cuse` is already loaded, the `kldload` step is unnecessary. Log out and
+back in after adding your user to the group. Find the integrated camera in the
+`webcamd -l` output and use its device identifier below; on this laptop it was
+`ugen1.3`, but the identifier can differ:
+
+```sh
+mdo sysrc webcamd_0_flags="-d ugen1.3"
+mdo service webcamd start
+webcamoid
+```
+
+Select the camera in Webcamoid if needed. A live image confirms video capture;
+the tested setup reported 1280×720 at 30 fps. The `pwcview` snapshot test also
+worked, but its live preview did not appear in the Wayland session where
+`DISPLAY` was unset. Webcamoid showed a live preview in that same session.
 
 ## Files
 
