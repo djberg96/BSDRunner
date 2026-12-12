@@ -1,4 +1,4 @@
-#workspaces button.active {
+#custom-workspace1.active, #custom-workspace2.active, #custom-workspace3.active, #custom-workspace4.active {
     background: rgba(93, 140, 69, 0.24);
     color: #f1f4eb;
 }

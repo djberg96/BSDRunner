@@ -9,17 +9,18 @@
     "margin-top": 8,
     "margin-left": 10,
     "margin-right": 10,
-    "modules-left": ["custom/theme", "custom/apps", "custom/settings", "ext/workspaces", "custom/wallpaper-animation", "hyprland/window"],
+    "modules-left": ["custom/theme", "custom/apps", "custom/settings", "group/workspaces", "custom/wallpaper-animation", "hyprland/window"],
     "modules-center": [],
     "modules-right": ["custom/cpu", "custom/memory", "disk", "pulseaudio", "custom/network", "custom/battery", "custom/clock", "tray", "custom/power"],
 
-    "ext/workspaces": {
-      "all-outputs": true,
-      "active-only": false,
-      "sort-by-name": true,
-      "on-click": "activate",
-      "format": "{name}"
+    "group/workspaces": {
+      "orientation": "horizontal",
+      "modules": ["custom/workspace1", "custom/workspace2", "custom/workspace3", "custom/workspace4"]
     },
+    "custom/workspace1": { "exec": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh watch 1", "return-type": "json", "restart-interval": 2, "exec-on-event": false, "on-click": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh activate 1" },
+    "custom/workspace2": { "exec": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh watch 2", "return-type": "json", "restart-interval": 2, "exec-on-event": false, "on-click": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh activate 2" },
+    "custom/workspace3": { "exec": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh watch 3", "return-type": "json", "restart-interval": 2, "exec-on-event": false, "on-click": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh activate 3" },
+    "custom/workspace4": { "exec": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh watch 4", "return-type": "json", "restart-interval": 2, "exec-on-event": false, "on-click": "sh ~/.config/waybar/scripts/bsdrunner-workspace-bank.sh activate 4" },
 
     "hyprland/window": {
       "format": "{}",

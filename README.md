@@ -117,6 +117,11 @@ Return to the neutral baseline:
 - `Super+W`: open the optional welcome window
 - `Super+X`: exit Hyprland
 - `F12`: open clipboard history
+- `Super+1` through `Super+0`: switch to workspaces 1–10
+- `Super+Shift+1` through `Super+Shift+0`: move the focused window to that workspace
+
+The workspace buttons show 1–4 or 5–8 automatically, based on the active
+workspace. Workspaces 9 and 10 remain accessible by keyboard.
 
 The welcome window includes a **Key Bindings** button that opens the full
 desktop binding reference.
