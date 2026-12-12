@@ -147,7 +147,7 @@ valid_real_ssh_port() {
 }
 
 random_real_ssh_port() {
-    awk 'BEGIN { srand(); print int(22201 + rand() * 99) }'
+    od -An -N4 -tu4 /dev/urandom | awk '{ print 22201 + ($1 % 99) }'
 }
 
 ensure_real_ssh_port() {

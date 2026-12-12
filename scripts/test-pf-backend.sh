@@ -26,7 +26,7 @@ pass() {
 }
 
 run_backend() {
-    PATH="$fixture_bin:/usr/bin:/bin" \
+    PATH="$test_root/bin:$fixture_bin:/usr/bin:/bin" \
     BSDRUNNER_PF_PROFILE_DIR="$profile_dir" \
     BSDRUNNER_PF_PROFILE_SCRIPT="$renderer" \
     BSDRUNNER_PF_CONFIG_FILE="$config_file" \
@@ -63,6 +63,24 @@ jq -e '.ok == true and .settings.dns_leak_protection == false' "$set_output" >/d
 grep -Fx 'dns_leak_protection=no' "$profile_dir/profile.conf" >/dev/null || fail "DNS leak protection setting should persist"
 run_backend set dns_leak_protection yes >/dev/null
 pass "PF backend persists the DNS leak protection setting"
+
+mkdir -p "$test_root/bin"
+cat >"$test_root/bin/od" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$BSDRUNNER_TEST_RANDOM_VALUE"
+EOF
+chmod +x "$test_root/bin/od"
+run_backend set allow_ssh_lan yes >/dev/null
+BSDRUNNER_TEST_RANDOM_VALUE=44
+export BSDRUNNER_TEST_RANDOM_VALUE
+run_backend set allow_ssh_tarpit yes >/dev/null
+grep -Fx 'ssh_real_port=22245' "$profile_dir/profile.conf" >/dev/null || fail "tarpit port should use system random input"
+BSDRUNNER_TEST_RANDOM_VALUE=76
+run_backend set allow_ssh_tarpit yes >/dev/null
+grep -Fx 'ssh_real_port=22277' "$profile_dir/profile.conf" >/dev/null || fail "new random input should select a different tarpit port"
+rm "$test_root/bin/od"
+run_backend set allow_ssh_lan no >/dev/null
+pass "PF backend selects the tarpit port from system randomness"
 
 policy_output="$test_root/policy.json"
 run_backend jail-policy web 10.0.0.20 internet-only 192.168.1.254 >"$policy_output"
