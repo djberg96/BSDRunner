@@ -67,6 +67,10 @@ ShellRoot {
     property string actionDialogValue: ""
     property string actionDialogTargetPath: ""
     property string actionDialogTargetName: ""
+    property bool gpgMenuOpen: false
+    property bool gpgResultOpen: false
+    property string gpgResultText: ""
+    property string gpgResultTitle: "GPG Verification"
     property string pendingActionId: ""
     property string pendingActionArg1: ""
     property string pendingActionArg2: ""
@@ -168,7 +172,7 @@ ShellRoot {
     }
 
     function actionDialogIsConfirmation() {
-        return actionDialogMode === "trash" || actionDialogMode === "delete"
+        return actionDialogMode === "trash" || actionDialogMode === "delete" || actionDialogMode === "gpg-sign" || actionDialogMode === "gpg-verify"
     }
 
     function actionDialogIsDanger() {
@@ -176,6 +180,14 @@ ShellRoot {
     }
 
     function actionDialogHelpText() {
+        if (actionDialogMode === "gpg-encrypt")
+            return "Enter a recipient email, key ID, or fingerprint from your GPG keyring."
+        if (actionDialogMode === "gpg-decrypt")
+            return "The output is saved in this folder. Existing files are not overwritten."
+        if (actionDialogMode === "gpg-sign")
+            return "Creates a detached .sig file beside the original. GPG may ask for your passphrase."
+        if (actionDialogMode === "gpg-verify")
+            return "For a detached .sig or .asc, keep the original file beside the signature."
         if (actionDialogMode === "delete")
             return "This permanently deletes the item and cannot be undone."
         if (actionDialogMode === "trash")
@@ -184,6 +196,8 @@ ShellRoot {
     }
 
     function actionDialogConfirmText() {
+        if (actionDialogMode.indexOf("gpg-") === 0)
+            return actionDialogMode.slice(4).replace(/^./, function(c) { return c.toUpperCase() })
         if (actionDialogMode === "delete")
             return "Delete"
         if (actionDialogMode === "trash")
@@ -599,7 +613,7 @@ ShellRoot {
     function actionButtonEnabled(action) {
         if (runningAction || loading)
             return false
-        if (action === "rename" || action === "trash" || action === "delete")
+        if (action === "rename" || action === "trash" || action === "delete" || action.indexOf("gpg-") === 0)
             return selectedEntry() !== null
         return true
     }
@@ -636,6 +650,27 @@ ShellRoot {
             actionDialogTitle = destructiveDialogTitle()
             actionDialogMessage = destructiveDialogMessage(actionDialogTargetName)
             break
+        case "gpg-encrypt":
+            actionDialogTitle = "GPG Encrypt"
+            actionDialogMessage = "Encrypt " + actionDialogTargetName + " for a recipient."
+            break
+        case "gpg-decrypt":
+            actionDialogTitle = "GPG Decrypt"
+            actionDialogMessage = "Choose an output name for " + actionDialogTargetName
+            if (actionDialogTargetName.indexOf("\\x") < 0) {
+                actionDialogValue = actionDialogTargetName.replace(/\.(gpg|pgp|asc)$/i, "")
+                if (actionDialogValue === actionDialogTargetName)
+                    actionDialogValue += ".decrypted"
+            }
+            break
+        case "gpg-sign":
+            actionDialogTitle = "GPG Sign"
+            actionDialogMessage = "Sign " + actionDialogTargetName + " with your default signing key?"
+            break
+        case "gpg-verify":
+            actionDialogTitle = "GPG Verify"
+            actionDialogMessage = "Verify the signature in " + actionDialogTargetName + "?"
+            break
         default:
             return
         }
@@ -669,6 +704,12 @@ ShellRoot {
             break
         case "delete":
             runBackendAction("delete", actionDialogTargetPath, "")
+            break
+        case "gpg-encrypt":
+        case "gpg-decrypt":
+        case "gpg-sign":
+        case "gpg-verify":
+            runBackendAction(actionDialogMode, actionDialogTargetPath, actionDialogValue)
             break
         }
 
@@ -743,6 +784,9 @@ ShellRoot {
             actions.push({"label": "Open Terminal Here", "action": "terminal-target", "tone": "normal"})
         }
 
+        if (contextMenuTargetKind === "file" || contextMenuTargetKind === "symlink")
+            actions.push({"label": "GPG  ›", "action": "gpg-menu", "tone": "normal"})
+
         actions.push({"label": destructiveLabel(), "action": destructiveActionId(), "tone": "danger"})
         return actions
     }
@@ -750,7 +794,7 @@ ShellRoot {
     function contextMenuActionCount(kind, targetKind) {
         if (kind === "background")
             return transferPath.length > 0 ? 5 : 4
-        return (targetKind === "directory" ? 9 : 7) + (targetKind === "directory" && transferPath.length > 0 ? 1 : 0)
+        return (targetKind === "directory" ? 9 : 7) + (targetKind === "directory" && transferPath.length > 0 ? 1 : 0) + (targetKind === "file" || targetKind === "symlink" ? 1 : 0)
     }
 
     function contextMenuHeightFor(kind, targetKind) {
@@ -780,6 +824,7 @@ ShellRoot {
 
     function closeContextMenu() {
         contextMenuOpen = false
+        gpgMenuOpen = false
         contextMenuKind = ""
         contextMenuTargetPath = ""
         contextMenuTargetName = ""
@@ -787,6 +832,10 @@ ShellRoot {
     }
 
     function runContextMenuAction(actionId) {
+        if (actionId === "gpg-menu") {
+            gpgMenuOpen = !gpgMenuOpen
+            return
+        }
         var targetPath = contextMenuTargetPath
         var targetEntry = entryByPath(targetPath)
         closeContextMenu()
@@ -800,6 +849,15 @@ ShellRoot {
             if (targetEntry) {
                 selectedPath = entryRef(targetEntry)
                 openActionDialog("rename")
+            }
+            break
+        case "gpg-encrypt":
+        case "gpg-decrypt":
+        case "gpg-sign":
+        case "gpg-verify":
+            if (targetEntry) {
+                selectedPath = entryRef(targetEntry)
+                openActionDialog(actionId)
             }
             break
         case "copy":
@@ -995,6 +1053,11 @@ ShellRoot {
         }
 
         runningAction = false
+        if (pendingActionId === "gpg-verify" || (pendingActionId.indexOf("gpg-") === 0 && (exitCode !== 0 || !payload || !payload.ok))) {
+            gpgResultTitle = pendingActionId === "gpg-verify" ? "GPG Verification" : "GPG Action Failed"
+            gpgResultText = payload && payload.message ? payload.message : (stderrText || "Unable to verify signature.")
+            gpgResultOpen = true
+        }
         if (exitCode === 0 && payload && payload.ok) {
             statusTone = "success"
             statusMessage = payload.message || "Action completed."
@@ -2708,6 +2771,107 @@ ShellRoot {
                     }
                 }
 
+                Rectangle {
+                    visible: root.gpgMenuOpen
+                    x: root.contextMenuX + root.contextMenuWidth + 4 + 160 <= window.width
+                        ? root.contextMenuX + root.contextMenuWidth + 4
+                        : Math.max(4, root.contextMenuX - width - 4)
+                    y: Math.min(window.height - height - 8, root.contextMenuY + root.contextMenuHeight - 78)
+                    width: 160
+                    height: 146
+                    radius: 8
+                    color: root.palette.cardBackground
+                    border.width: 1
+                    border.color: root.palette.panelBorder
+                    MouseArea { anchors.fill: parent }
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 5
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                {"label": "Encrypt", "action": "gpg-encrypt"},
+                                {"label": "Decrypt", "action": "gpg-decrypt"},
+                                {"label": "Sign", "action": "gpg-sign"},
+                                {"label": "Verify", "action": "gpg-verify"}
+                            ]
+                            delegate: Rectangle {
+                                id: gpgMenuRow
+                                required property var modelData
+                                width: parent.width
+                                height: 30
+                                radius: 6
+                                color: gpgMenuMouse.containsMouse ? root.palette.cardHover : "transparent"
+                                Text {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: gpgMenuRow.modelData.label
+                                    color: root.palette.secondaryText
+                                    font.pixelSize: 12
+                                }
+                                MouseArea {
+                                    id: gpgMenuMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.runContextMenuAction(gpgMenuRow.modelData.action)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                visible: root.gpgResultOpen
+                color: Qt.alpha("#000000", 0.45)
+                MouseArea { anchors.fill: parent }
+                Rectangle {
+                    width: 500
+                    height: 230
+                    anchors.centerIn: parent
+                    radius: 8
+                    color: root.palette.cardBackground
+                    border.width: 1
+                    border.color: root.statusTone === "error" ? root.palette.danger : root.palette.accent
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 12
+                        Text { text: root.gpgResultTitle; color: root.palette.accentStrong; font.pixelSize: 18; font.bold: true }
+                        Flickable {
+                            id: gpgResultScroll
+                            width: parent.width
+                            height: 120
+                            contentWidth: width
+                            contentHeight: gpgResultContent.height
+                            clip: true
+                            flickableDirection: Flickable.VerticalFlick
+                            TextEdit {
+                                id: gpgResultContent
+                                width: gpgResultScroll.width
+                                text: root.gpgResultText
+                                color: root.palette.primaryText
+                                font.pixelSize: 12
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                            }
+                        }
+                        Rectangle {
+                            width: 88
+                            height: 32
+                            radius: 6
+                            color: root.palette.panelBackground
+                            border.width: 1
+                            border.color: root.palette.accent
+                            Text { anchors.centerIn: parent; text: "Close"; color: root.palette.primaryText }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.gpgResultOpen = false; root.focusList() } }
+                        }
+                    }
+                }
             }
 
             Rectangle {

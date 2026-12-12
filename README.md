@@ -188,6 +188,17 @@ Files window. Existing destination names are not overwritten. Trash items can
 be moved out again or permanently deleted after confirmation. Dolphin remains a
 useful fallback for archive handling and remote locations.
 
+The file context menu also has **GPG → Encrypt, Decrypt, Sign, Verify**. Encrypt
+uses a recipient already in your GPG keyring; Sign creates a detached `.sig`
+using your default signing key. To verify a detached signature, keep its
+original beside it with the same name before the `.sig` or `.asc` suffix.
+Verification reports the signing fingerprint and GPG's trust assessment.
+Decrypt asks for an output name; existing outputs are never overwritten.
+Install GnuPG and a graphical pinentry, and configure the necessary keys first.
+For password-protected keys, `gpg-agent` must be configured to use a graphical
+pinentry (for example, `pinentry-program /usr/local/bin/pinentry-gnome3` in
+`~/.gnupg/gpg-agent.conf`, followed by `gpgconf --reload gpg-agent`).
+
 ## Theme Switching
 
 BSDRunner supports in-session theme switching from:
@@ -306,8 +317,8 @@ This starter is targeted at:
 
 The repo includes Waybar, themed `swww` wallpapers, an optional greetd login,
 and configurable automatic session locking. Automatic suspend and display
-power-off remain separate follow-up work. WireGuard profile management and GPG
-file actions are proposals rather than shipped BSDRunner tools; the
+power-off remain separate follow-up work. WireGuard profile management remains
+a proposal rather than a shipped BSDRunner tool; the
 [privacy roadmap](docs/privacy-isolation-roadmap.md) describes those ideas but
 also contains older jail-planning details.
 

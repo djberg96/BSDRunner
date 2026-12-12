@@ -878,6 +878,100 @@ select_directory() {
     json_action true "Selected ${target##*/}." "$target"
 }
 
+gpg_action() {
+    gpg_mode="$1"
+    gpg_target="$(expand_path_ref "${2:-}")"
+    gpg_argument="${3:-}"
+    if ! command -v gpg >/dev/null 2>&1; then
+        json_error "GPG is not installed. Install GnuPG and configure your keys."
+        exit 1
+    fi
+    if [ ! -f "$gpg_target" ] || [ ! -r "$gpg_target" ]; then
+        json_error "Select a readable file for GPG."
+        exit 1
+    fi
+    gpg_parent="$(resolve_directory "$(dirname "$gpg_target")")" || {
+        json_error "Cannot access the file's folder."
+        exit 1
+    }
+    gpg_target="$gpg_parent/${gpg_target##*/}"
+    if [ "$gpg_mode" = verify ]; then
+        gpg_tmp_template="${TMPDIR:-/tmp}/bsdrunner-gpg.XXXXXXXX"
+    else
+        gpg_tmp_template="$gpg_parent/.bsdrunner-gpg.XXXXXXXX"
+    fi
+    gpg_tmp="$(umask 077; mktemp -d "$gpg_tmp_template")" || {
+        json_error "Cannot create a private temporary folder for GPG."
+        exit 1
+    }
+    trap 'rm -rf -- "$gpg_tmp"' EXIT HUP INT TERM
+    gpg_status="$gpg_tmp/status"
+    gpg_error="$gpg_tmp/error"
+    gpg_output="$gpg_tmp/output"
+    case "$gpg_mode" in
+        encrypt)
+            [ -n "$gpg_argument" ] || { json_error "Enter a recipient's key ID, fingerprint, or email address."; exit 1; }
+            gpg_destination="$gpg_target.gpg"
+            set -- --encrypt --recipient "$gpg_argument" --output "$gpg_output" -- "$gpg_target"
+            ;;
+        decrypt)
+            gpg_name="$(clean_name "$gpg_argument")" || { json_error "Enter an output name without '/'."; exit 1; }
+            gpg_destination="$gpg_parent/$gpg_name"
+            set -- --decrypt --output "$gpg_output" -- "$gpg_target"
+            ;;
+        sign)
+            gpg_destination="$gpg_target.sig"
+            set -- --detach-sign --output "$gpg_output" -- "$gpg_target"
+            ;;
+        verify)
+            gpg_pair=""
+            case "$gpg_target" in
+                *.sig) gpg_pair="${gpg_target%.sig}" ;;
+                *.asc)
+                    if ! LC_ALL=C grep -q '^-----BEGIN PGP SIGNED MESSAGE-----' "$gpg_target" 2>/dev/null; then
+                        gpg_pair="${gpg_target%.asc}"
+                    fi
+                    ;;
+            esac
+            if [ -n "$gpg_pair" ]; then
+                [ -f "$gpg_pair" ] && [ -r "$gpg_pair" ] || { json_error "Detached signature needs its original file alongside it (without the .sig or .asc suffix)."; exit 1; }
+                set -- --verify -- "$gpg_target" "$gpg_pair"
+            else
+                set -- --verify -- "$gpg_target"
+            fi
+            ;;
+    esac
+    if [ "$gpg_mode" != verify ] && { [ -e "$gpg_destination" ] || [ -L "$gpg_destination" ]; }; then
+        json_error "Output already exists: ${gpg_destination##*/}. Choose another name or move the existing file."
+        exit 1
+    fi
+    if ! gpg --batch --no-tty --no-auto-key-retrieve --status-fd 3 "$@" 3>"$gpg_status" 2>"$gpg_error" >/dev/null; then
+        if [ "$gpg_mode" = encrypt ] && grep -q '^\[GNUPG:\] INV_RECP 10 ' "$gpg_status"; then
+            gpg_fingerprint="$(awk '/^\[GNUPG:\] KEY_CONSIDERED / { print $3; exit }' "$gpg_status")"
+            json_error "GPG does not yet trust this recipient key. Fingerprint: ${gpg_fingerprint:-unknown}. Verify the fingerprint independently. For your own verified key, run gpg --edit-key $gpg_fingerprint, enter trust, choose ultimate, and quit. Then try again. No trust settings were changed."
+            exit 1
+        fi
+        gpg_detail="$(tail -3 "$gpg_error" | tr '\n' ' ')"
+        json_error "GPG $gpg_mode failed. ${gpg_detail:-Check your keys and GPG setup.}"
+        exit 1
+    fi
+    if [ "$gpg_mode" = verify ]; then
+        if ! grep -q '^\[GNUPG:\] VALIDSIG ' "$gpg_status"; then
+            json_error "No valid signature was found."
+            exit 1
+        fi
+        gpg_fingerprint="$(awk '/^\[GNUPG:\] VALIDSIG / { print $3; exit }' "$gpg_status")"
+        gpg_trust="$(awk '/^\[GNUPG:\] TRUST_/ { sub(/^\[GNUPG:\] TRUST_/, ""); sub(/ .*/, ""); print; exit }' "$gpg_status")"
+        json_action true "Valid signature. Signing key fingerprint: $gpg_fingerprint. Key trust: ${gpg_trust:-unknown}. Verify the fingerprint independently if needed." "$gpg_target"
+        return
+    fi
+    if ! ln "$gpg_output" "$gpg_destination" 2>/dev/null; then
+        json_error "Could not create output. The destination may already exist or the folder may not be writable."
+        exit 1
+    fi
+    json_action true "GPG $gpg_mode completed: ${gpg_destination##*/}." "$gpg_destination"
+}
+
 action="${1:-snapshot}"
 case "$action" in
     snapshot)
@@ -894,6 +988,9 @@ case "$action" in
         ;;
     copy|move)
         transfer_path "$action" "${2:-}" "${3:-}"
+        ;;
+    gpg-encrypt|gpg-decrypt|gpg-sign|gpg-verify)
+        gpg_action "${action#gpg-}" "${2:-}" "${3:-}"
         ;;
     trash)
         trash_path "${2:-}"
