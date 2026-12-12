@@ -1,6 +1,6 @@
 # BSDRunner
 
-Hyprland config for FreeBSD 15. Primarly designed for my IBM ThinkPad X1 Gen 9
+Hyprland desktop for FreeBSD 15. Primarily designed for my IBM ThinkPad X1 Gen 9,
 but maybe it will work for you, too.
 
 ## Screenshots
@@ -18,17 +18,20 @@ The themes are based on the four corporations from the card game Android: Netrun
 Note that while based on that game, the artwork here is all AI generated.
 
 # Overview
-This repo is intentionally small:
+BSDRunner combines a Hyprland session with theme-aware desktop tools:
 
 - a modular Hyprland config with a thin top-level loader
 - Waybar in the default startup path
 - `swww` in the themed startup path
 - automatic session locking through `hypridle` and `hyprlock`
-- a searchable BSDRunner Settings hub for the desktop control panels
+- a searchable Settings hub and Quickshell panels for network, power, software,
+  firewall, DNS, ZFS, and jails
+- a file browser, clipboard history, notifications, and desktop status panels
 - no generated monitor config
 - a neutral base with optional corp theme layers
 
-The goal is a nice, bootable base session for Hyprland `0.56.x` on FreeBSD.
+The target is Hyprland `0.56.x` on FreeBSD 15, with hardware-specific helpers
+for the ThinkPad where appropriate.
 
 ## Files
 
@@ -51,12 +54,24 @@ The goal is a nice, bootable base session for Hyprland `0.56.x` on FreeBSD.
 - `docs/settings.md`
 - `docs/pf.md`
 - `docs/dns.md`
+- `docs/zfs.md`
+- `docs/jails.md`
+- `docs/privacy-isolation-roadmap.md` (historical planning; parts of the jail plan have since changed)
 
 ## Quick Start
+
+First install the required FreeBSD packages and configure the session as described
+in [FreeBSD Setup](docs/freebsd-setup.md). The dotfile installer does not install
+those packages or set up the graphical login service.
 
 ```sh
 ./scripts/install-dotfiles.sh
 ```
+
+The installer copies configuration into your home directory and backs up
+replaced files with a `.pre-bsdrunner` suffix. Without `--theme`, it preserves
+an existing BSDRunner theme selection, or uses the neutral default on a fresh
+install. See [Wayland Login](docs/login-screen.md) for the separate greetd setup.
 
 Install and apply a corp theme:
 
@@ -94,10 +109,14 @@ Return to the neutral baseline:
 - `Super+C`: close focused window
 - `Super+E`: open BSDRunner Files
 - `Super+D`: open `rofi -show drun`
+- `Super+R`: open the application launcher
 - `Super+F`: open `firefox`
+- `Super+I`: open BSDRunner Settings
 - `Super+V`: toggle floating
+- `Super+Z`: maximize or restore the active window
 - `Super+W`: open the optional welcome window
 - `Super+X`: exit Hyprland
+- `F12`: open clipboard history
 
 The welcome window includes a **Key Bindings** button that opens the full
 desktop binding reference.
@@ -151,10 +170,11 @@ the tested setup reported 1280×720 at 30 fps. The `pwcview` snapshot test also
 worked, but its live preview did not appear in the Wayland session where
 `DISPLAY` was unset. Webcamoid showed a live preview in that same session.
 
-## Files
+## BSDRunner Files
 
 BSDRunner includes a lightweight Quickshell file manager for normal directory
 navigation and opening files with the system default application.
+For common image formats, it prefers `imv` when installed.
 
 ```sh
 sh ~/.config/bsdrunner/scripts/bsdrunner-files.sh
@@ -166,12 +186,13 @@ locations.
 
 ## Theme Switching
 
-BSDRunner currently supports two in-session theme switching paths:
+BSDRunner supports in-session theme switching from:
 
 - the optional welcome window on `Super+W`
 - the Waybar theme button on the left side of the bar
+- Appearance in BSDRunner Settings
 
-Both paths call the same theme apply script and update:
+These controls apply the theme to:
 
 - Kitty config for new windows
 - Rofi theme
@@ -187,6 +208,24 @@ Waybar also includes a few lightweight control-surface actions:
 - power menu
 
 Existing Kitty windows will not fully restyle in place. Open a fresh Kitty window after switching themes. Firefox reads profile chrome CSS on startup, so restart Firefox after switching BSDRunner themes.
+Qt and Dolphin theme assets require manual setup; see [Themes](docs/themes.md).
+
+## Settings and Desktop Tools
+
+Open BSDRunner Settings with `Super+I`, the Waybar gear, or the Apps menu.
+The hub provides access to system information, appearance, shortcuts, network,
+power and locking, firewall, DNS, software, ZFS, jails, date and time, and battery
+settings. Some entries open separate panels. See [Settings](docs/settings.md)
+for the available controls and hardware-specific options.
+
+The desktop also includes clipboard history and a Mako notification panel.
+Clipboard history requires `cliphist` and `wl-clipboard` and lasts until the
+runtime directory is cleared. Automatic locking is configurable; automatic
+suspend and display power-off are not enabled. See [Power](docs/power.md).
+
+BSDRunner Software provides a graphical interface to FreeBSD packages, including
+package browsing and guarded package actions. See the
+[software center notes](docs/software-center.md) for its design and action flow.
 
 ## Firewall
 
@@ -199,6 +238,7 @@ sh ~/.config/bsdrunner/scripts/bsdrunner-pf.sh
 ```
 
 The GUI manages a BSDRunner desktop profile, not arbitrary PF syntax. See `docs/pf.md` for the baseline, validation commands, smoke tests, and rollback path.
+The bundled PF template is not installed by the dotfile installer.
 
 ## DNS Cache
 
@@ -235,7 +275,7 @@ See `docs/zfs.md` for the backend commands and scope.
 ## Jails
 
 BSDRunner includes a beginner-focused FreeBSD jails surface. New jails are
-Blackship 0.5.0+ managed services; existing Bastille and native jails remain
+Blackship 0.6.2+ managed services; existing Bastille and native jails remain
 listed and keep their guarded lifecycle actions.
 
 ```sh
@@ -260,7 +300,12 @@ This starter is targeted at:
 - Hyprland `0.56.x`
 - ThinkPad X1 Gen 9
 
-The current repo includes Waybar, themed `swww` wallpapers, greetd login, and configurable automatic session locking. Suspend and deeper display power management remain intentionally separate follow-up layers.
+The repo includes Waybar, themed `swww` wallpapers, an optional greetd login,
+and configurable automatic session locking. Automatic suspend and display
+power-off remain separate follow-up work. WireGuard profile management and GPG
+file actions are proposals rather than shipped BSDRunner tools; the
+[privacy roadmap](docs/privacy-isolation-roadmap.md) describes those ideas but
+also contains older jail-planning details.
 
 ## Animated Wallpaper
 
