@@ -633,8 +633,66 @@ rename_path() {
         exit 1
     fi
 
-    mv "$target" "$destination"
+    if ! mv -n -- "$target" "$destination"; then
+        json_error "Unable to rename $target. Check permissions and available space."
+        exit 1
+    fi
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        json_error "A file or folder named '$name' already exists."
+        exit 1
+    fi
     json_action true "Renamed to $name." "$destination"
+}
+
+transfer_path() {
+    transfer_mode="$1"
+    transfer_source="$(expand_path_ref "${2:-}")"
+    transfer_dir="$(resolve_directory "${3:-}")" || {
+        json_error "Destination is not an accessible directory."
+        exit 1
+    }
+    if [ -z "$transfer_source" ] || { [ ! -e "$transfer_source" ] && [ ! -L "$transfer_source" ]; }; then
+        json_error "The source no longer exists."
+        exit 1
+    fi
+    [ "$transfer_source" != / ] || { json_error "Cannot copy or move root."; exit 1; }
+    transfer_parent="$(resolve_directory "$(dirname "$transfer_source")")" || {
+        json_error "Cannot access the source directory."
+        exit 1
+    }
+    transfer_source="$transfer_parent/${transfer_source##*/}"
+    transfer_destination="$transfer_dir/${transfer_source##*/}"
+    if [ -e "$transfer_destination" ] || [ -L "$transfer_destination" ]; then
+        json_error "An item named '${transfer_source##*/}' already exists in the destination."
+        exit 1
+    fi
+    if [ -d "$transfer_source" ] && [ ! -L "$transfer_source" ]; then
+        transfer_real="$(resolve_directory "$transfer_source")" || { json_error "Cannot access the source folder."; exit 1; }
+        case "$transfer_dir/" in
+            "$transfer_real/"*) json_error "Cannot copy or move a folder into itself."; exit 1 ;;
+        esac
+    fi
+    if [ "$transfer_mode" = copy ]; then
+        if ! cp -R -p -n -- "$transfer_source" "$transfer_destination"; then
+            json_error "Copy failed. The destination may contain a partial copy."
+            exit 1
+        fi
+        json_action true "Copied ${transfer_source##*/}." "$transfer_destination"
+    else
+        if ! mv -n -- "$transfer_source" "$transfer_destination"; then
+            json_error "Move failed. Check permissions and available space."
+            exit 1
+        fi
+        if [ -e "$transfer_source" ] || [ -L "$transfer_source" ]; then
+            json_error "Move failed because the destination already exists."
+            exit 1
+        fi
+        transfer_trash="$(canonical_path "$HOME/.local/share/Trash/files" 2>/dev/null || true)"
+        if [ -n "$transfer_trash" ] && [ "$transfer_parent" = "$transfer_trash" ]; then
+            rm -f -- "$HOME/.local/share/Trash/info/${transfer_source##*/}.trashinfo"
+        fi
+        json_action true "Moved ${transfer_source##*/}." "$transfer_destination"
+    fi
 }
 
 trash_path() {
@@ -661,13 +719,25 @@ trash_path() {
 
     base="${target##*/}"
     destination="$(unique_destination "$trash_files" "$base")"
-    mv "$target" "$destination"
     info_name="${destination##*/}.trashinfo"
-    {
+    if [ -e "$trash_info/$info_name" ] || [ -L "$trash_info/$info_name" ]; then
+        json_error "Trash metadata already exists for ${base}."
+        exit 1
+    fi
+    if ! (set -C; {
         printf '[Trash Info]\n'
-        printf 'Path=%s\n' "$target"
+        printf 'Path='
+        LC_ALL=C printf '%s' "$target" | od -An -tx1 | awk '{ for (i = 1; i <= NF; i++) { n = (index("0123456789abcdef", substr($i, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr($i, 2, 1)) - 1; if ((n >= 65 && n <= 90) || (n >= 97 && n <= 122) || (n >= 48 && n <= 57) || n == 45 || n == 46 || n == 47 || n == 95 || n == 126) printf "%c", n; else printf "%%%s", toupper($i) } } END { printf "\n" }'
         date '+DeletionDate=%Y-%m-%dT%H:%M:%S'
-    } > "$trash_info/$info_name"
+    } > "$trash_info/$info_name"); then
+        json_error "Unable to record trash metadata for ${base}."
+        exit 1
+    fi
+    if ! mv -n -- "$target" "$destination" || [ -e "$target" ] || [ -L "$target" ]; then
+        rm -f -- "$trash_info/$info_name"
+        json_error "Unable to move ${base} to trash."
+        exit 1
+    fi
 
     json_action true "Moved $base to trash." "$destination"
 }
@@ -821,6 +891,9 @@ case "$action" in
         ;;
     rename)
         rename_path "${2:-}" "${3:-}"
+        ;;
+    copy|move)
+        transfer_path "$action" "${2:-}" "${3:-}"
         ;;
     trash)
         trash_path "${2:-}"

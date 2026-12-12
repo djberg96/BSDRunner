@@ -180,9 +180,13 @@ For common image formats, it prefers `imv` when installed.
 sh ~/.config/bsdrunner/scripts/bsdrunner-files.sh
 ```
 
-V1 is browse/open only. Dolphin remains a useful fallback for heavier file
-operations such as copy, move, rename, trash, archive handling, and remote
-locations.
+Right-click an item to copy, cut, rename, or move it to Trash. Navigate to a
+destination and use **Paste Here**, or right-click a folder and choose **Paste
+into Folder**. `Ctrl+C`, `Ctrl+X`, and `Ctrl+V` provide the same copy, cut, and
+paste actions while the file list has focus. This file clipboard is local to the
+Files window. Existing destination names are not overwritten. Trash items can
+be moved out again or permanently deleted after confirmation. Dolphin remains a
+useful fallback for archive handling and remote locations.
 
 ## Theme Switching
 

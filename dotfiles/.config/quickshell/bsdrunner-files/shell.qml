@@ -31,6 +31,10 @@ ShellRoot {
     property var shortcuts: []
     property var recentPaths: []
     property string selectedPath: ""
+    property string transferPath: ""
+    property string transferName: ""
+    property string transferMode: ""
+    property string refreshActionMessage: ""
     property bool detailsOpen: false
     property string sortColumn: "name"
     property bool sortAscending: true
@@ -621,7 +625,8 @@ ShellRoot {
         case "rename":
             actionDialogTitle = "Rename"
             actionDialogMessage = "Rename " + actionDialogTargetName
-            actionDialogValue = actionDialogTargetName
+            // Display labels escape non-ASCII bytes and backslashes; they are not filenames.
+            actionDialogValue = actionDialogTargetName.indexOf("\\x") >= 0 ? "" : actionDialogTargetName
             break
         case "trash":
             actionDialogTitle = destructiveDialogTitle()
@@ -689,27 +694,51 @@ ShellRoot {
         runBackendAction("copy-path", entryRef(entry), "")
     }
 
+    function stageTransfer(mode) {
+        var entry = selectedEntry()
+        if (!entry || runningAction || loading)
+            return
+        transferPath = entryRef(entry)
+        transferName = entryDisplayName(entry)
+        transferMode = mode
+        statusTone = "info"
+        statusMessage = (mode === "copy" ? "Ready to copy " : "Ready to move ") + transferName + ". Open a destination and choose Paste."
+    }
+
+    function pasteTransfer(destination) {
+        if (!transferPath || runningAction || loading)
+            return
+        runBackendAction(transferMode, transferPath, destination || currentPathRef || currentPath)
+    }
+
     function buildContextMenuActions() {
         if (!contextMenuOpen)
             return []
 
         if (contextMenuKind === "background") {
-            return [
+            var backgroundActions = [
                 {"label": "New Folder", "action": "mkdir", "tone": "normal"},
                 {"label": "Add Current to Places", "action": "add-place", "tone": "normal"},
                 {"label": "Open Terminal Here", "action": "terminal-current", "tone": "normal"},
                 {"label": "Refresh", "action": "refresh", "tone": "normal"}
             ]
+            if (transferPath.length > 0)
+                backgroundActions.unshift({"label": "Paste Here", "action": "paste-current", "tone": "normal"})
+            return backgroundActions
         }
 
         var actions = [
             {"label": contextMenuTargetKind === "directory" ? "Open Folder" : "Open", "action": "open", "tone": "normal"},
+            {"label": "Copy", "action": "copy", "tone": "normal"},
+            {"label": "Cut", "action": "cut", "tone": "normal"},
             {"label": "Rename", "action": "rename", "tone": "normal"},
             {"label": "Copy Path", "action": "copy-path", "tone": "normal"},
             {"label": "Show Details", "action": "show-details", "tone": "normal"}
         ]
 
         if (contextMenuTargetKind === "directory") {
+            if (transferPath.length > 0)
+                actions.push({"label": "Paste into Folder", "action": "paste-target", "tone": "normal"})
             actions.push({"label": "Add to Places", "action": "add-place", "tone": "normal"})
             actions.push({"label": "Open Terminal Here", "action": "terminal-target", "tone": "normal"})
         }
@@ -720,8 +749,8 @@ ShellRoot {
 
     function contextMenuActionCount(kind, targetKind) {
         if (kind === "background")
-            return 4
-        return targetKind === "directory" ? 7 : 5
+            return transferPath.length > 0 ? 5 : 4
+        return (targetKind === "directory" ? 9 : 7) + (targetKind === "directory" && transferPath.length > 0 ? 1 : 0)
     }
 
     function contextMenuHeightFor(kind, targetKind) {
@@ -772,6 +801,20 @@ ShellRoot {
                 selectedPath = entryRef(targetEntry)
                 openActionDialog("rename")
             }
+            break
+        case "copy":
+        case "cut":
+            if (targetEntry) {
+                selectedPath = entryRef(targetEntry)
+                stageTransfer(actionId === "copy" ? "copy" : "move")
+            }
+            break
+        case "paste-current":
+            pasteTransfer(currentPathRef || currentPath)
+            break
+        case "paste-target":
+            if (targetEntry && targetEntry.kind === "directory")
+                pasteTransfer(entryRef(targetEntry))
             break
         case "trash":
             if (targetEntry) {
@@ -897,8 +940,9 @@ ShellRoot {
             entries = payload.entries || []
             shortcuts = payload.shortcuts || []
             rememberPath(currentPath)
-            statusTone = "info"
-            statusMessage = payload.message || "Loaded " + currentPath
+            statusTone = refreshActionMessage.length > 0 ? "success" : "info"
+            statusMessage = refreshActionMessage || payload.message || "Loaded " + currentPath
+            refreshActionMessage = ""
         }
 
         if (queuedPath.length > 0) {
@@ -954,8 +998,15 @@ ShellRoot {
         if (exitCode === 0 && payload && payload.ok) {
             statusTone = "success"
             statusMessage = payload.message || "Action completed."
-            if (pendingActionId !== "terminal")
+            if (pendingActionId === "move") {
+                transferPath = ""
+                transferName = ""
+                transferMode = ""
+            }
+            if (pendingActionId !== "terminal") {
+                refreshActionMessage = statusMessage
                 refreshCurrent()
+            }
         } else {
             statusTone = "error"
             statusMessage = payload && payload.message
@@ -2062,6 +2113,15 @@ ShellRoot {
                                 } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_T) {
                                     root.openTerminalHere()
                                     event.accepted = true
+                                } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
+                                    root.stageTransfer("copy")
+                                    event.accepted = true
+                                } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_X) {
+                                    root.stageTransfer("move")
+                                    event.accepted = true
+                                } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V) {
+                                    root.pasteTransfer(root.currentPathRef || root.currentPath)
+                                    event.accepted = true
                                 } else if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_Left) {
                                     root.goBack()
                                     event.accepted = true
@@ -2096,7 +2156,7 @@ ShellRoot {
                                     root.openActionDialog("rename")
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_Delete) {
-                                    root.openActionDialog("trash")
+                                    root.openActionDialog(root.destructiveActionId())
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_Escape) {
                                     if (root.filterText.length > 0)
@@ -2356,6 +2416,8 @@ ShellRoot {
                                     Repeater {
                                         model: [
                                             {"label": "Open", "action": "open"},
+                                            {"label": "Copy", "action": "copy"},
+                                            {"label": "Cut", "action": "cut"},
                                             {"label": "Rename", "action": "rename"},
                                             {"label": "Copy Path", "action": "copy-path"},
                                             {"label": "Terminal", "action": "terminal-target"},
