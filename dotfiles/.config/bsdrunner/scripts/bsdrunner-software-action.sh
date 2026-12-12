@@ -185,8 +185,8 @@ preview_output_has_complete_plan() {
 }
 
 run_preview() {
-    stdout_file="$1"
-    stderr_file="$2"
+    preview_run_stdout="$1"
+    preview_run_stderr="$2"
     preview_status=0
 
     # Do not combine pkg's -n and -y flags here. They are opposing answer
@@ -194,19 +194,19 @@ run_preview() {
     # package transaction before validate_preview has inspected the plan.
     case "$action" in
         install)
-            LC_ALL=C pkg install -n -- "$package_name" >"$stdout_file" 2>"$stderr_file" || preview_status=$?
+            LC_ALL=C pkg install -n -- "$package_name" >"$preview_run_stdout" 2>"$preview_run_stderr" || preview_status=$?
             ;;
         reinstall)
-            LC_ALL=C pkg install -n -f -- "$package_name" >"$stdout_file" 2>"$stderr_file" || preview_status=$?
+            LC_ALL=C pkg install -n -f -- "$package_name" >"$preview_run_stdout" 2>"$preview_run_stderr" || preview_status=$?
             ;;
         upgrade)
-            LC_ALL=C pkg upgrade -n -- "$package_name" >"$stdout_file" 2>"$stderr_file" || preview_status=$?
+            LC_ALL=C pkg upgrade -n -- "$package_name" >"$preview_run_stdout" 2>"$preview_run_stderr" || preview_status=$?
             ;;
         upgrade-all)
-            LC_ALL=C pkg upgrade -n >"$stdout_file" 2>"$stderr_file" || preview_status=$?
+            LC_ALL=C pkg upgrade -n >"$preview_run_stdout" 2>"$preview_run_stderr" || preview_status=$?
             ;;
         remove)
-            LC_ALL=C pkg delete -n -- "$package_name" >"$stdout_file" 2>"$stderr_file" || preview_status=$?
+            LC_ALL=C pkg delete -n -- "$package_name" >"$preview_run_stdout" 2>"$preview_run_stderr" || preview_status=$?
             ;;
         *)
             return 1
@@ -220,7 +220,7 @@ run_preview() {
     # pkg 2.8.x can return 1 after printing a successful dry-run plan. Treat
     # that one status as success only when stdout contains a complete pkg plan;
     # solver, repository, and argument failures must still stop the action.
-    if [ "$preview_status" -eq 1 ] && preview_output_has_complete_plan "$stdout_file"; then
+    if [ "$preview_status" -eq 1 ] && preview_output_has_complete_plan "$preview_run_stdout"; then
         return 0
     fi
 
@@ -266,13 +266,17 @@ run_action() {
 
     preview_stdout_file="$tmp_dir/preview-stdout.log"
     preview_stderr_file="$tmp_dir/preview-stderr.log"
-    stdout_file="$tmp_dir/stdout.log"
+    stdout_file="$tmp_dir/progress.log"
     stderr_file="$tmp_dir/stderr.log"
     log_file="$(log_file_for_action)"
 
+    printf 'Planning package transaction...\n' >"$stdout_file"
+    : >"$stderr_file"
+    printf 'BSDRUNNER_PROGRESS_FILE=%s\n' "$stdout_file" >&2
     validate_preview "$preview_stdout_file" "$preview_stderr_file" "$log_file" || return 1
 
-    if "$@" >"$stdout_file" 2>"$stderr_file"; then
+    printf '\nStarting package action...\n' >>"$stdout_file"
+    if "$@" >>"$stdout_file" 2>&1; then
         write_log_file "$log_file" "$stdout_file" "$stderr_file" "$preview_stdout_file" "$preview_stderr_file"
 
         if ! verify_expected_state; then

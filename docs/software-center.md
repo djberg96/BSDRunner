@@ -1,5 +1,11 @@
 # BSDRunner Software Center
 
+During a package action, choose **View progress** in the action status panel to
+see live package output. Closing the view leaves the action running. The panel
+shows a planning message during the safety preview, then package output during
+the transaction. A completed action log is saved under
+`~/.local/state/bsdrunner/pkg-actions/`.
+
 ## Goal
 
 Design a graphical software manager for FreeBSD that:

@@ -57,6 +57,9 @@ ShellRoot {
     property string actionFeedbackTone: "info"
     property string actionFeedbackTitle: ""
     property string actionFeedbackDetails: ""
+    property bool progressVisible: false
+    property string progressPath: ""
+    property string progressText: "Waiting for package output..."
     readonly property var visiblePackages: packageData
     readonly property var selectedPackage: findPackage(selectedPackageName)
     readonly property string appVersion: "1.0.1"
@@ -224,6 +227,9 @@ ShellRoot {
         actionExited = false
         actionStdoutFinished = false
         actionStderrFinished = false
+        progressPath = ""
+        progressText = "Waiting for package output..."
+        progressVisible = false
 
         actionFeedbackTone = "warning"
         actionFeedbackTitle = activeActionId === "upgrade-all"
@@ -676,22 +682,35 @@ ShellRoot {
                 actionProcess.controller.maybeFinalizeAction()
             }
         }
-        stderr: StdioCollector {
-            id: actionStderr
-            waitForEnd: true
-
-            onStreamFinished: {
-                actionProcess.controller.actionStderrFinished = true
-                actionProcess.controller.actionStderrText = text
-                actionProcess.controller.maybeFinalizeAction()
+        stderr: SplitParser {
+            onRead: function(data) {
+                var prefix = "BSDRUNNER_PROGRESS_FILE="
+                if (data.indexOf(prefix) === 0)
+                    root.progressPath = data.slice(prefix.length)
+                else
+                    root.actionStderrText += data + "\n"
             }
         }
 
         onExited: function(exitCode, exitStatus) {
             actionProcess.controller.actionExitCode = exitCode
             actionProcess.controller.actionExited = true
+            actionProcess.controller.actionStderrFinished = true
             actionProcess.controller.maybeFinalizeAction()
         }
+    }
+
+    FileView {
+        id: progressFile
+        path: root.progressPath
+        onLoaded: root.progressText = text()
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.runningAction && root.progressVisible && root.progressPath.length > 0
+        onTriggered: progressFile.reload()
     }
 
     Connections {
@@ -1553,6 +1572,32 @@ ShellRoot {
                                         font.pixelSize: 12
                                         wrapMode: Text.WordWrap
                                     }
+
+                                    Rectangle {
+                                        visible: root.runningAction
+                                        width: 128
+                                        height: 30
+                                        radius: 10
+                                        color: root.palette.panelBackground
+                                        border.width: 1
+                                        border.color: root.palette.accent
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "View progress"
+                                            color: root.palette.primaryText
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.progressVisible = true
+                                                if (root.progressPath.length > 0)
+                                                    progressFile.reload()
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -1931,6 +1976,79 @@ ShellRoot {
                                 height: Math.max(36, parent.height * (detailFlickable.height / Math.max(detailFlickable.contentHeight, 1)))
                                 y: (parent.height - height) * (detailFlickable.contentY / Math.max(detailFlickable.contentHeight - detailFlickable.height, 1))
                             }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                visible: root.progressVisible
+                color: Qt.rgba(0, 0, 0, 0.65)
+                MouseArea { anchors.fill: parent }
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 820
+                    height: 520
+                    radius: 14
+                    color: root.palette.cardBackground
+                    border.width: 1
+                    border.color: root.palette.accent
+
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 20
+                        spacing: 12
+
+                        Text {
+                            text: root.runningAction ? "Package progress" : "Package action finished"
+                            color: root.palette.primaryText
+                            font.pixelSize: 20
+                            font.bold: true
+                        }
+                        Text {
+                            text: root.runningAction ? "Closing this view will not stop the action." : root.actionFeedbackTitle
+                            color: root.palette.secondaryText
+                            font.pixelSize: 12
+                        }
+                        Rectangle {
+                            width: parent.width
+                            height: 390
+                            color: root.palette.panelBackground
+                            radius: 8
+                            clip: true
+                            Flickable {
+                                id: progressScroll
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                contentWidth: width
+                                contentHeight: progressOutput.height
+                                clip: true
+                                flickableDirection: Flickable.VerticalFlick
+                                onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
+                                TextEdit {
+                                    id: progressOutput
+                                    width: progressScroll.width
+                                    text: root.progressText
+                                    color: root.palette.primaryText
+                                    font.family: "monospace"
+                                    font.pixelSize: 12
+                                    readOnly: true
+                                    selectByMouse: true
+                                    wrapMode: TextEdit.WrapAnywhere
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: 90
+                            height: 32
+                            radius: 10
+                            color: root.palette.panelBackground
+                            border.color: root.palette.frameBorder
+                            border.width: 1
+                            Text { anchors.centerIn: parent; text: "Close"; color: root.palette.primaryText; font.bold: true }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.progressVisible = false }
                         }
                     }
                 }

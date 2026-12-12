@@ -75,6 +75,11 @@ case "$command_name" in
                     ;;
             esac
         fi
+        if [ -n "${BSDRUNNER_SOFTWARE_TEST_GATE:-}" ]; then
+            printf '%s\n' 'Downloading fixture package'
+            printf '%s\n' 'Fixture diagnostic' >&2
+            read -r ignored <"$BSDRUNNER_SOFTWARE_TEST_GATE"
+        fi
         : >"$BSDRUNNER_SOFTWARE_TEST_STATE"
         ;;
     info)
