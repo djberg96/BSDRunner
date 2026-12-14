@@ -56,3 +56,25 @@ state, connect it, verify handshake, IPv4 and IPv6 routes and internet access,
 and check which DNS resolver is actually used. Disconnect and verify routes and
 DNS return to their previous behavior. Avoid including profile contents or keys
 in logs or bug reports.
+
+## DNS observations
+
+The VPN panel reads the DNS Cache snapshot and shows the system resolver,
+configured public Unbound forwarders and their transport, route-table interfaces
+for numeric destinations, and whether the profile's requested DNS appears in
+the system resolver or public forwarders. A route lookup describes the current
+route table; it does not prove the path taken by an existing connection. Named
+or unresolved forwarders have an unknown route. Local network zones can use
+different forwarders, and apps can use their own encrypted DNS.
+
+**Check DNS** performs one `freebsd.org` A lookup using the system resolver,
+with an eight-second timeout. A successful response may come from the local
+cache. It does not test Firefox's DNS settings, verify all traffic, or establish
+that DNS cannot leak. This action does not change resolver settings or the DNS
+Cache panel's last-result state.
+
+```sh
+sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-dns.sh summary
+sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-dns.sh check
+sh scripts/test-wireguard-dns.sh
+```

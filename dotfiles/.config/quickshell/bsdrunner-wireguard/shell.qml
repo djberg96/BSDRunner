@@ -9,10 +9,23 @@ ShellRoot {
     ThemeLoader { id: themeLoader }
     readonly property var palette: themeLoader.palette
     readonly property string backend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-backend.sh"
+    readonly property string dnsBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-dns.sh"
     property var profiles: []
     property string selectedName: ""
     property string interfaces: ""
     property string resolvers: ""
+    property var dnsInfo: null
+    property string dnsStatus: "DNS status loading…"
+    property string dnsTone: "info"
+    property string dnsAction: ""
+    property string dnsOutput: ""
+    property string dnsError: ""
+    property int dnsExit: 0
+    property bool dnsExited: false
+    property bool dnsStdoutDone: false
+    property bool dnsStderrDone: false
+    property bool dnsRefreshPending: false
+    property bool dnsSummaryFailed: false
     property string statusMessage: "Loading WireGuard status…"
     property string statusTone: "info"
     property bool busy: false
@@ -59,6 +72,96 @@ ShellRoot {
         if (ipv4 || ipv6) return "Default route for " + (ipv4 ? "IPv4" : "IPv6") + " only — check the other family"
         return "Selected destinations (split tunnel)"
     }
+    function dnsResolverLabel() {
+        if (!dnsInfo) return "Unknown"
+        var names = dnsInfo.nameservers || []
+        if (!names.length) return "No system resolver found"
+        var local = names.indexOf("127.0.0.1") >= 0 || names.indexOf("::1") >= 0
+        if (local && !dnsInfo.local_running) return "Loopback configured; Unbound not running"
+        if (local && names.length === 1) return "Local Unbound cache (" + names[0] + ")"
+        if (local) return "Local cache and other resolvers: " + names.join(", ")
+        return "System resolver: " + names.join(", ")
+    }
+    function dnsUpstreamLabel() {
+        if (!dnsInfo) return "Unknown"
+        if (!dnsInfo.local_active || !dnsInfo.local_running) return "Unbound not selected or not running"
+        var forwards = dnsInfo.forwarders || []
+        if (!forwards.length) return "Unknown — no public forwarders found"
+        var providers = [], transports = []
+        for (var i = 0; i < forwards.length; ++i) {
+            var transport = forwards[i].tls ? "DNS-over-TLS" : "plain DNS"
+            if (transports.indexOf(transport) < 0) transports.push(transport)
+            var targets = forwards[i].targets || []
+            for (var j = 0; j < targets.length; ++j) {
+                var target = targets[j], provider = target
+                if (target.endsWith("#cloudflare-dns.com")) provider = "Cloudflare"
+                else if (target.endsWith("#dns.google")) provider = "Google"
+                if (providers.indexOf(provider) < 0) providers.push(provider)
+            }
+        }
+        return (providers.length ? providers.join(", ") : "Unknown") + " · " + transports.join(", ")
+    }
+    function dnsRouteLabel() {
+        if (!dnsInfo) return "Unknown"
+        var routes = dnsInfo.routes || []
+        if (!routes.length) return "Unknown — no numeric upstream routes found"
+        var names = [], missing = false
+        for (var i = 0; i < routes.length; ++i) {
+            var iface = routes[i].interface
+            if (!iface) missing = true
+            else if (names.indexOf(iface) < 0) names.push(iface)
+        }
+        if (!names.length) return "Unknown — route lookup unavailable"
+        return names.join(", ") + (missing ? " + unknown" : "") + " (route table)"
+    }
+    function requestedDnsLabel() {
+        if (!selected || !selected.dns) return "No VPN DNS requested"
+        if (!dnsInfo) return selected.dns + " · system status unknown"
+        var configured = (dnsInfo.nameservers || []).slice()
+        if (dnsInfo.local_active && dnsInfo.local_running) {
+            var forwards = dnsInfo.forwarders || []
+            for (var i = 0; i < forwards.length; ++i) {
+                var targets = forwards[i].targets || []
+                for (var j = 0; j < targets.length; ++j)
+                    configured.push(targets[j].split("@")[0].split("#")[0].trim())
+            }
+        }
+        var requested = selected.dns.split(",").map(function(item) { return item.trim() }).filter(function(item) { return item.length > 0 })
+        var matches = requested.filter(function(item) { return configured.indexOf(item) >= 0 }).length
+        var detail = matches === 0 ? "not in system/public forwarders" : matches === requested.length ? "in system/public forwarders" : "partially present"
+        return detail + " · " + selected.dns
+    }
+    function startDns(action) {
+        if (dnsProcess.running) return
+        dnsAction = action; dnsOutput = ""; dnsError = ""; dnsExit = 0
+        dnsExited = false; dnsStdoutDone = false; dnsStderrDone = false
+        if (action === "check") { dnsStatus = "Checking system DNS…"; dnsTone = "info" }
+        dnsProcess.command = ["sh", dnsBackend, action]
+        dnsProcess.running = true
+    }
+    function finishDns() {
+        if (!dnsExited || !dnsStdoutDone || !dnsStderrDone) return
+        var payload = null
+        try { payload = JSON.parse(dnsOutput) } catch (e) {}
+        if (dnsExit !== 0 || !payload || !payload.ok) {
+            if (dnsAction === "summary") { dnsInfo = null; dnsSummaryFailed = true }
+            dnsTone = "error"
+            dnsStatus = payload && payload.message ? payload.message : (dnsError.trim() || "DNS status unavailable.")
+        } else if (dnsAction === "summary") {
+            dnsInfo = payload
+            if (dnsSummaryFailed || dnsStatus === "DNS status loading…" || dnsStatus === "Refreshing DNS status…") {
+                dnsStatus = "Configured public DNS and route table; local domains can differ."
+                dnsTone = "info"
+            }
+            dnsSummaryFailed = false
+        } else {
+            dnsTone = "success"; dnsStatus = payload.message
+        }
+        if (dnsRefreshPending) {
+            dnsRefreshPending = false
+            startDns("summary")
+        }
+    }
     function start(action, name, path) {
         if (busy || loading) return
         currentAction = action
@@ -95,6 +198,11 @@ ShellRoot {
         } else {
             if (action === "import") { selectedName = actionName; importOpen = false }
             statusTone = "success"; statusMessage = payload.message || "Action completed."
+            dnsInfo = null
+            dnsStatus = "Refreshing DNS status…"
+            dnsTone = "info"
+            if (dnsProcess.running) dnsRefreshPending = true
+            else startDns("summary")
             start("snapshot", "", "")
         }
     }
@@ -108,13 +216,20 @@ ShellRoot {
         if (pendingAction === "restart") return "Restart " + pendingName + "? Traffic may use your normal network during the interruption."
         return "Import " + importName + "? The private key will be copied to a root-only profile. The original file will remain where it is."
     }
-    Component.onCompleted: start("snapshot", "", "")
+    Component.onCompleted: { start("snapshot", "", ""); startDns("summary") }
     Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: root.start("snapshot", "", "") }
+    Timer { interval: 15000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.startDns("summary") }
     Process {
         id: process
         stdout: StdioCollector { onStreamFinished: { root.outputText = this.text; root.stdoutDone = true; root.finish() } }
         stderr: StdioCollector { onStreamFinished: { root.errorText = this.text; root.stderrDone = true; root.finish() } }
         onExited: function(code) { root.exitCode = code; root.exited = true; root.finish() }
+    }
+    Process {
+        id: dnsProcess
+        stdout: StdioCollector { onStreamFinished: { root.dnsOutput = this.text; root.dnsStdoutDone = true; root.finishDns() } }
+        stderr: StdioCollector { onStreamFinished: { root.dnsError = this.text; root.dnsStderrDone = true; root.finishDns() } }
+        onExited: function(code) { root.dnsExit = code; root.dnsExited = true; root.finishDns() }
     }
     Connections { target: Quickshell; function onLastWindowClosed() { Qt.quit() } }
     FileDialog {
@@ -144,7 +259,7 @@ ShellRoot {
         id: window
         title: "BSDRunner WireGuard"
         visible: true
-        minimumSize: Qt.size(950, 650); maximumSize: Qt.size(950, 650)
+        minimumSize: Qt.size(950, 745); maximumSize: Qt.size(950, 745)
         color: "transparent"
         Rectangle {
             anchors.fill: parent; color: root.palette.frameBackground
@@ -160,11 +275,11 @@ ShellRoot {
                     Button { label: "Import profile"; enabledAction: !root.busy && !root.loading; onClicked: { root.importPath = ""; root.importName = ""; root.importOpen = true } }
                 }
                 Rectangle {
-                    width: parent.width; height: 62; radius: 10; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.warning
+                    width: parent.width; height: 52; radius: 10; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.warning
                     Text { anchors.fill: parent; anchors.margins: 11; text: "No kill switch is configured. If a tunnel disconnects, traffic may use your normal network. Interface up does not guarantee internet access or a recent handshake."; color: root.palette.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; verticalAlignment: Text.AlignVCenter }
                 }
                 Row {
-                    width: parent.width; height: 370; spacing: 16
+                    width: parent.width; height: 320; spacing: 16
                     Rectangle {
                         width: 238; height: parent.height; radius: 12; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.frameBorder
                         Column {
@@ -203,9 +318,7 @@ ShellRoot {
                                         {"label":"Endpoint", "value":root.selected && root.selected.endpoint ? root.selected.endpoint : "Available when active"},
                                         {"label":"Latest handshake", "value":root.selected && root.selected.active ? root.handshake(root.selected.handshake) : "Not connected"},
                                         {"label":"Transfer", "value":root.selected && root.selected.active ? root.bytes(root.selected.received) + " received · " + root.bytes(root.selected.sent) + " sent" : "Not connected"},
-                                        {"label":"Profile routes", "value":root.selected ? root.routeLabel(root.selected.routes) : "Not available"},
-                                        {"label":"Profile DNS", "value":root.selected && root.selected.dns ? root.selected.dns : "Not specified"},
-                                        {"label":"System resolver", "value":root.resolvers || "Not available"}
+                                        {"label":"Profile routes", "value":root.selected ? root.routeLabel(root.selected.routes) : "Not available"}
                                     ]
                                     delegate: Column {
                                         id: detail
@@ -228,11 +341,41 @@ ShellRoot {
                     }
                 }
                 Rectangle {
-                    width: parent.width; height: 62; radius: 9; color: root.palette.panelBackground; border.width: 1
+                    width: parent.width; height: 126; radius: 10; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.frameBorder
+                    Column {
+                        anchors.fill: parent; anchors.margins: 11; spacing: 6
+                        Row {
+                            width: parent.width; height: 27
+                            Text { width: parent.width - 120; text: "DNS"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
+                            Button { width: 120; height: 27; label: "Check DNS"; enabledAction: !dnsProcess.running && !root.busy; onClicked: root.startDns("check") }
+                        }
+                        Grid {
+                            width: parent.width; columns: 2; columnSpacing: 14; rowSpacing: 6
+                            Repeater {
+                                model: [
+                                    {"label":"System resolver", "value":root.dnsResolverLabel()},
+                                    {"label":"Public forwarders (configured)", "value":root.dnsUpstreamLabel()},
+                                    {"label":"DNS destination routes", "value":root.dnsRouteLabel()},
+                                    {"label":"VPN-requested DNS", "value":root.requestedDnsLabel()}
+                                ]
+                                delegate: Row {
+                                    id: dnsRow
+                                    required property var modelData
+                                    width: (parent.width - 14) / 2; spacing: 6
+                                    Text { text: dnsRow.modelData.label + ":"; color: root.palette.mutedText; font.pixelSize: 11 }
+                                    Text { width: Math.max(0, dnsRow.width - x); text: dnsRow.modelData.value; color: root.palette.primaryText; font.pixelSize: 11; elide: Text.ElideRight }
+                                }
+                            }
+                        }
+                        Text { width: parent.width; text: root.dnsStatus; color: root.dnsTone === "error" ? root.palette.danger : root.palette.secondaryText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                    }
+                }
+                Rectangle {
+                    width: parent.width; height: 48; radius: 9; color: root.palette.panelBackground; border.width: 1
                     border.color: root.statusTone === "error" ? root.palette.danger : root.statusTone === "warning" ? root.palette.warning : root.palette.frameBorder
                     Text { anchors.fill: parent; anchors.margins: 10; text: root.statusMessage; color: root.statusTone === "error" ? root.palette.danger : root.palette.secondaryText; wrapMode: Text.WordWrap; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 }
-                Text { width: parent.width; text: "Profile DNS is a request, not proof of the active resolver. A recent handshake does not guarantee all traffic is protected."; color: root.palette.mutedText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                Text { width: parent.width; text: "DNS routes are snapshots, not leak tests. Browser DNS and local-network domains can use different paths."; color: root.palette.mutedText; font.pixelSize: 11; wrapMode: Text.WordWrap }
             }
             Rectangle {
                 visible: root.importOpen && !root.confirmOpen; anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.6)
