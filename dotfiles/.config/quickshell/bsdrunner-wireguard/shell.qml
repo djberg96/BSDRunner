@@ -1,0 +1,281 @@
+pragma ComponentBehavior: Bound
+import Quickshell
+import Quickshell.Io
+import QtQuick
+import QtQuick.Dialogs
+
+ShellRoot {
+    id: root
+    ThemeLoader { id: themeLoader }
+    readonly property var palette: themeLoader.palette
+    readonly property string backend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-backend.sh"
+    property var profiles: []
+    property string selectedName: ""
+    property string interfaces: ""
+    property string resolvers: ""
+    property string statusMessage: "Loading WireGuard status…"
+    property string statusTone: "info"
+    property bool busy: false
+    property bool loading: false
+    property string currentAction: ""
+    property string actionName: ""
+    property string importPath: ""
+    property string importName: ""
+    property bool importOpen: false
+    property bool confirmOpen: false
+    property string pendingAction: ""
+    property string pendingName: ""
+    property string outputText: ""
+    property string errorText: ""
+    property int exitCode: 0
+    property bool exited: false
+    property bool stdoutDone: false
+    property bool stderrDone: false
+    readonly property var selected: findProfile(selectedName)
+
+    function findProfile(name) {
+        for (var i = 0; i < profiles.length; ++i)
+            if (profiles[i].name === name) return profiles[i]
+        return null
+    }
+    function bytes(value) {
+        var n = Number(value || 0), units = ["B", "KiB", "MiB", "GiB", "TiB"], i = 0
+        while (n >= 1024 && i < units.length - 1) { n /= 1024; ++i }
+        return (i ? n.toFixed(1) : Math.round(n)) + " " + units[i]
+    }
+    function handshake(value) {
+        if (!value || Number(value) === 0) return "None recorded"
+        var seconds = Math.max(0, Math.floor(Date.now() / 1000 - Number(value)))
+        if (seconds < 60) return seconds + " seconds ago"
+        if (seconds < 3600) return Math.floor(seconds / 60) + " minutes ago"
+        if (seconds < 86400) return Math.floor(seconds / 3600) + " hours ago"
+        return Math.floor(seconds / 86400) + " days ago"
+    }
+    function routeLabel(routes) {
+        if (!routes) return "Not available"
+        var ipv4 = /(^|[,\s])0\.0\.0\.0\/0([,\s]|$)/.test(routes)
+        var ipv6 = /(^|[,\s])::\/0([,\s]|$)/.test(routes)
+        if (ipv4 && ipv6) return "Full tunnel (IPv4 and IPv6)"
+        if (ipv4 || ipv6) return "Default route for " + (ipv4 ? "IPv4" : "IPv6") + " only — check the other family"
+        return "Selected destinations (split tunnel)"
+    }
+    function start(action, name, path) {
+        if (busy || loading) return
+        currentAction = action
+        actionName = name || ""
+        outputText = ""; errorText = ""; exitCode = 0
+        exited = false; stdoutDone = false; stderrDone = false
+        loading = action === "snapshot"
+        busy = action !== "snapshot"
+        if (busy) { statusTone = "info"; statusMessage = "Running " + action + "…" }
+        process.command = action === "import" ? ["sh", backend, action, path, name] : ["sh", backend, action, name || ""]
+        process.running = true
+    }
+    function finish() {
+        if (!exited || !stdoutDone || !stderrDone) return
+        var payload = null
+        try { payload = JSON.parse(outputText) } catch (e) {}
+        var action = currentAction
+        busy = false; loading = false
+        if (exitCode !== 0 || !payload || !payload.ok) {
+            statusTone = "error"
+            statusMessage = payload && payload.message ? payload.message : (errorText.trim() || "Unable to complete WireGuard action.")
+            return
+        }
+        if (action === "snapshot") {
+            profiles = payload.profiles || []
+            interfaces = payload.interfaces || ""
+            resolvers = payload.resolvers || ""
+            if (!findProfile(selectedName)) selectedName = profiles.length ? profiles[0].name : ""
+            if (!payload.wg || !payload.wg_quick) {
+                statusTone = "warning"; statusMessage = "WireGuard tools are missing. Install wg and wg-quick."
+            } else if (statusMessage === "Loading WireGuard status…") {
+                statusTone = "info"; statusMessage = profiles.length ? "Profile status loaded." : "Import a profile to get started."
+            }
+        } else {
+            if (action === "import") { selectedName = actionName; importOpen = false }
+            statusTone = "success"; statusMessage = payload.message || "Action completed."
+            start("snapshot", "", "")
+        }
+    }
+    function ask(action) {
+        if (!selected || busy || loading) return
+        pendingAction = action; pendingName = selected.name; confirmOpen = true
+    }
+    function confirmText() {
+        if (pendingAction === "connect") return "Connect " + pendingName + "? This may change routes and DNS. There is no kill switch."
+        if (pendingAction === "disconnect") return "Disconnect " + pendingName + "? Traffic may return to your normal network."
+        if (pendingAction === "restart") return "Restart " + pendingName + "? Traffic may use your normal network during the interruption."
+        return "Import " + importName + "? The private key will be copied to a root-only profile. The original file will remain where it is."
+    }
+    Component.onCompleted: start("snapshot", "", "")
+    Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: root.start("snapshot", "", "") }
+    Process {
+        id: process
+        stdout: StdioCollector { onStreamFinished: { root.outputText = this.text; root.stdoutDone = true; root.finish() } }
+        stderr: StdioCollector { onStreamFinished: { root.errorText = this.text; root.stderrDone = true; root.finish() } }
+        onExited: function(code) { root.exitCode = code; root.exited = true; root.finish() }
+    }
+    Connections { target: Quickshell; function onLastWindowClosed() { Qt.quit() } }
+    FileDialog {
+        id: filePicker
+        title: "Choose a WireGuard profile"
+        nameFilters: ["WireGuard configurations (*.conf)", "All files (*)"]
+        onAccepted: {
+            root.importPath = decodeURIComponent(selectedFile.toString().replace(/^file:\/\//, ""))
+            var filename = root.importPath.split("/").pop().replace(/\.conf$/i, "")
+            root.importName = filename.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 15)
+        }
+    }
+    component Button: Rectangle {
+        id: button
+        property string label: ""
+        property bool enabledAction: true
+        property color tone: root.palette.accent
+        signal clicked()
+        width: 120; height: 38; radius: 9
+        opacity: enabledAction ? 1 : 0.4
+        color: buttonMouse.containsMouse && enabledAction ? root.palette.cardHover : root.palette.cardBackground
+        border.width: 1; border.color: tone
+        Text { anchors.centerIn: parent; text: button.label; color: root.palette.primaryText; font.pixelSize: 12; font.bold: true }
+        MouseArea { id: buttonMouse; anchors.fill: parent; hoverEnabled: true; enabled: button.enabledAction; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
+    }
+    FloatingWindow {
+        id: window
+        title: "BSDRunner WireGuard"
+        visible: true
+        minimumSize: Qt.size(950, 650); maximumSize: Qt.size(950, 650)
+        color: "transparent"
+        Rectangle {
+            anchors.fill: parent; color: root.palette.frameBackground
+            Column {
+                anchors.fill: parent; anchors.margins: 22; spacing: 14
+                Row {
+                    width: parent.width; height: 56; spacing: 15
+                    Column {
+                        width: parent.width - 150; spacing: 4
+                        Text { text: "WIREGUARD VPN"; color: root.palette.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 2 }
+                        Text { text: "VPN Connections"; color: root.palette.primaryText; font.pixelSize: 25; font.bold: true }
+                    }
+                    Button { label: "Import profile"; enabledAction: !root.busy && !root.loading; onClicked: { root.importPath = ""; root.importName = ""; root.importOpen = true } }
+                }
+                Rectangle {
+                    width: parent.width; height: 62; radius: 10; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.warning
+                    Text { anchors.fill: parent; anchors.margins: 11; text: "No kill switch is configured. If a tunnel disconnects, traffic may use your normal network. Interface up does not guarantee internet access or a recent handshake."; color: root.palette.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; verticalAlignment: Text.AlignVCenter }
+                }
+                Row {
+                    width: parent.width; height: 370; spacing: 16
+                    Rectangle {
+                        width: 238; height: parent.height; radius: 12; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.frameBorder
+                        Column {
+                            anchors.fill: parent; anchors.margins: 14; spacing: 10
+                            Text { text: "PROFILES"; color: root.palette.mutedText; font.pixelSize: 11; font.bold: true }
+                            Text { visible: root.profiles.length === 0; width: parent.width; text: "No profiles found. Import a WireGuard .conf file to begin."; color: root.palette.secondaryText; wrapMode: Text.WordWrap; font.pixelSize: 12 }
+                            ListView {
+                                width: parent.width; height: parent.height - 32; clip: true; spacing: 5; model: root.profiles
+                                delegate: Rectangle {
+                                    id: row
+                                    required property var modelData
+                                    width: ListView.view.width; height: 54; radius: 8
+                                    color: root.selectedName === modelData.name ? root.palette.cardHover : root.palette.cardBackground
+                                    border.width: 1; border.color: root.selectedName === modelData.name ? root.palette.accent : root.palette.frameBorder
+                                    Column {
+                                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: 10; spacing: 3
+                                        Text { text: row.modelData.name; color: root.palette.primaryText; font.pixelSize: 13; font.bold: true }
+                                        Text { text: !row.modelData.safe ? "Needs review" : row.modelData.active ? "Interface up" : "Disconnected"; color: !row.modelData.safe ? root.palette.warning : row.modelData.active ? root.palette.success : root.palette.mutedText; font.pixelSize: 11 }
+                                    }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.selectedName = row.modelData.name }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: parent.width - 254; height: parent.height; radius: 12; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.frameBorder
+                        Column {
+                            anchors.fill: parent; anchors.margins: 18; spacing: 11
+                            Text { text: root.selected ? root.selected.name : "No profile selected"; color: root.palette.primaryText; font.pixelSize: 22; font.bold: true }
+                            Text { width: parent.width; text: !root.selected ? "Import a profile to get started." : !root.selected.safe ? "This profile is insecure or contains unsupported fields. It cannot be connected here." : root.selected.active ? "Interface up — check the handshake and traffic below." : "Disconnected"; color: root.selected && root.selected.active ? root.palette.success : root.palette.secondaryText; wrapMode: Text.WordWrap; font.pixelSize: 12 }
+                            Rectangle { width: parent.width; height: 1; color: root.palette.frameBorder; opacity: 0.6 }
+                            Grid {
+                                width: parent.width; columns: 2; columnSpacing: 12; rowSpacing: 10
+                                Repeater {
+                                    model: [
+                                        {"label":"Endpoint", "value":root.selected && root.selected.endpoint ? root.selected.endpoint : "Available when active"},
+                                        {"label":"Latest handshake", "value":root.selected && root.selected.active ? root.handshake(root.selected.handshake) : "Not connected"},
+                                        {"label":"Transfer", "value":root.selected && root.selected.active ? root.bytes(root.selected.received) + " received · " + root.bytes(root.selected.sent) + " sent" : "Not connected"},
+                                        {"label":"Profile routes", "value":root.selected ? root.routeLabel(root.selected.routes) : "Not available"},
+                                        {"label":"Profile DNS", "value":root.selected && root.selected.dns ? root.selected.dns : "Not specified"},
+                                        {"label":"System resolver", "value":root.resolvers || "Not available"}
+                                    ]
+                                    delegate: Column {
+                                        id: detail
+                                        required property var modelData
+                                        width: (parent.width - 12) / 2; spacing: 3
+                                        Text { text: detail.modelData.label; color: root.palette.mutedText; font.pixelSize: 11 }
+                                        Text { width: parent.width; text: detail.modelData.value; color: root.palette.primaryText; font.pixelSize: 12; elide: Text.ElideRight }
+                                    }
+                                }
+                            }
+                            Item { width: 1; height: 5 }
+                            Row {
+                                spacing: 8
+                                Button { label: "Connect"; enabledAction: !!root.selected && root.selected.safe && !root.selected.active && !root.busy && !root.loading; onClicked: root.ask("connect") }
+                                Button { label: "Disconnect"; tone: root.palette.warning; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy && !root.loading; onClicked: root.ask("disconnect") }
+                                Button { label: "Restart"; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy && !root.loading; onClicked: root.ask("restart") }
+                                Button { label: "Refresh"; enabledAction: !root.busy && !root.loading; onClicked: root.start("snapshot", "", "") }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: parent.width; height: 62; radius: 9; color: root.palette.panelBackground; border.width: 1
+                    border.color: root.statusTone === "error" ? root.palette.danger : root.statusTone === "warning" ? root.palette.warning : root.palette.frameBorder
+                    Text { anchors.fill: parent; anchors.margins: 10; text: root.statusMessage; color: root.statusTone === "error" ? root.palette.danger : root.palette.secondaryText; wrapMode: Text.WordWrap; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                }
+                Text { width: parent.width; text: "Profile DNS is a request, not proof of the active resolver. A recent handshake does not guarantee all traffic is protected."; color: root.palette.mutedText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+            }
+            Rectangle {
+                visible: root.importOpen && !root.confirmOpen; anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.6)
+                MouseArea { anchors.fill: parent }
+                Rectangle {
+                    anchors.centerIn: parent; width: 620; height: 300; radius: 12; color: root.palette.cardBackground; border.width: 1; border.color: root.palette.accent
+                    Column {
+                        anchors.fill: parent; anchors.margins: 18; spacing: 12
+                        Text { text: "Import WireGuard profile"; color: root.palette.primaryText; font.pixelSize: 20; font.bold: true }
+                        Text { text: "Choose a .conf file and a short interface name."; color: root.palette.secondaryText; font.pixelSize: 12 }
+                        Row {
+                            width: parent.width; spacing: 8
+                            Rectangle { width: parent.width - 108; height: 38; radius: 7; color: root.palette.panelBackground; Text { anchors.fill: parent; anchors.margins: 8; text: root.importPath || "No file selected"; color: root.palette.primaryText; font.pixelSize: 12; elide: Text.ElideMiddle } }
+                            Button { width: 100; label: "Browse…"; onClicked: filePicker.open() }
+                        }
+                        Text { text: "Profile name (1–15 letters, digits, _ or -)"; color: root.palette.secondaryText; font.pixelSize: 12 }
+                        Rectangle { width: parent.width; height: 38; radius: 7; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.frameBorder
+                            TextInput { anchors.fill: parent; anchors.margins: 9; text: root.importName; color: root.palette.primaryText; font.pixelSize: 13; clip: true; onTextEdited: root.importName = text }
+                        }
+                        Text { width: parent.width; text: "Profiles containing scripts, hooks, or unsupported options are rejected. The source file remains unchanged."; color: root.palette.mutedText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                        Row { spacing: 8
+                            Button { label: "Cancel"; onClicked: root.importOpen = false }
+                            Button { label: "Review import"; enabledAction: root.importPath.length > 0 && root.importName.length > 0; onClicked: { root.pendingAction = "import"; root.confirmOpen = true } }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                visible: root.confirmOpen; anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.65)
+                MouseArea { anchors.fill: parent }
+                Rectangle {
+                    anchors.centerIn: parent; width: 540; height: 200; radius: 12; color: root.palette.cardBackground; border.width: 1; border.color: root.palette.warning
+                    Column {
+                        anchors.fill: parent; anchors.margins: 20; spacing: 16
+                        Text { text: "Confirm " + root.pendingAction; color: root.palette.primaryText; font.pixelSize: 20; font.bold: true }
+                        Text { width: parent.width; height: 62; text: root.confirmText(); color: root.palette.secondaryText; font.pixelSize: 13; wrapMode: Text.WordWrap }
+                        Row { spacing: 8
+                            Button { label: "Cancel"; onClicked: root.confirmOpen = false }
+                            Button { label: "Confirm"; tone: root.palette.warning; onClicked: { var action = root.pendingAction; root.confirmOpen = false; root.start(action, action === "import" ? root.importName : root.pendingName, root.importPath) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

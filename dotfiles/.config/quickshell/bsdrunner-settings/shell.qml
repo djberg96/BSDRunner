@@ -41,6 +41,14 @@ ShellRoot {
             "tone": "accent"
         },
         {
+            "action": "wireguard",
+            "icon": "VPN",
+            "title": "WireGuard VPN",
+            "detail": "Profiles and tunnel status",
+            "keywords": "wireguard vpn tunnel privacy proton",
+            "tone": "accent"
+        },
+        {
             "action": "power",
             "icon": "LOCK",
             "title": "Power & Lock",
@@ -140,6 +148,7 @@ ShellRoot {
         switch (action) {
         case "appearance": return ["sh", waybarScripts + "bsdrunner-theme-menu.sh"]
         case "network": return ["sh", scripts + "bsdrunner-network.sh"]
+        case "wireguard": return ["sh", scripts + "bsdrunner-wireguard.sh"]
         case "power": return ["sh", scripts + "bsdrunner-power.sh"]
         case "firewall": return ["sh", scripts + "bsdrunner-pf.sh"]
         case "dns": return ["sh", scripts + "bsdrunner-dns.sh"]

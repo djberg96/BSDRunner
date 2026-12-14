@@ -1,0 +1,11 @@
+#!/bin/sh
+[ "${1:-}" = show ] || exit 1
+case "${2:-}" in
+  interfaces) cat "$BSDRUNNER_WG_TEST_ACTIVE" ;;
+  *) case "${3:-}" in
+    endpoints) printf 'public-key 203.0.113.9:51820\n' ;;
+    latest-handshakes) printf 'public-key 1700000000\n' ;;
+    transfer) printf 'public-key 1200 4500\n' ;;
+    *) exit 1 ;;
+  esac ;;
+esac

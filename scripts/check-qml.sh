@@ -56,6 +56,9 @@ dotfiles/.config/quickshell/bsdrunner-dns/ThemePalette.qml
 dotfiles/.config/quickshell/bsdrunner-network/shell.qml
 dotfiles/.config/quickshell/bsdrunner-network/ThemeLoader.qml
 dotfiles/.config/quickshell/bsdrunner-network/ThemePalette.qml
+dotfiles/.config/quickshell/bsdrunner-wireguard/shell.qml
+dotfiles/.config/quickshell/bsdrunner-wireguard/ThemeLoader.qml
+dotfiles/.config/quickshell/bsdrunner-wireguard/ThemePalette.qml
 dotfiles/.config/quickshell/bsdrunner-zfs/shell.qml
 dotfiles/.config/quickshell/bsdrunner-zfs/ThemeLoader.qml
 dotfiles/.config/quickshell/bsdrunner-zfs/ThemePalette.qml

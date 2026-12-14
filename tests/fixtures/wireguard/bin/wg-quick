@@ -1,0 +1,11 @@
+#!/bin/sh
+printf '%s\n' "$1 ${2##*/}" >> "$BSDRUNNER_WG_TEST_LOG"
+if [ "${BSDRUNNER_WG_TEST_FAIL:-}" = "$1" ]; then
+    printf '%s\n' 'ifconfig: permission denied (fixture-secret-must-not-leak)' >&2
+    exit 1
+fi
+case "$1" in
+  up) printf '%s\n' "${2##*/}" | sed 's/\.conf$//' > "$BSDRUNNER_WG_TEST_ACTIVE" ;;
+  down) : > "$BSDRUNNER_WG_TEST_ACTIVE" ;;
+  *) exit 1 ;;
+esac

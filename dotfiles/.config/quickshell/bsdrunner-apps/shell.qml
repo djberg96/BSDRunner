@@ -57,6 +57,13 @@ ShellRoot {
             "tone": "network"
         },
         {
+            "action": "wireguard",
+            "icon": "VPN",
+            "label": "WireGuard VPN",
+            "detail": "Connect VPN profiles",
+            "tone": "network"
+        },
+        {
             "action": "zfs",
             "icon": "ZFS",
             "label": "ZFS",
@@ -130,6 +137,8 @@ ShellRoot {
                 "sh",
                 themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-network.sh"
             ]
+        case "wireguard":
+            return ["sh", themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard.sh"]
         case "zfs":
             return [
                 "sh",
@@ -293,74 +302,90 @@ ShellRoot {
                         }
                     }
 
-                    Repeater {
-                        model: root.apps
+                    Flickable {
+                        width: parent.width
+                        height: parent.height - 32
+                        contentWidth: width
+                        contentHeight: appsColumn.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        flickableDirection: Flickable.VerticalFlick
 
-                        delegate: Rectangle {
-                            id: appRow
-
-                            required property var modelData
-                            readonly property color accent: root.accentFor(modelData.tone)
-
+                        Column {
+                            id: appsColumn
                             width: parent.width
-                            height: 52
-                            radius: 8
-                            color: appMouse.containsMouse ? root.palette.cardHover : root.palette.panelBackground
-                            border.width: 1
-                            border.color: appMouse.containsMouse ? accent : root.palette.frameBorder
+                            spacing: 8
 
-                            Row {
-                                anchors.fill: parent
-                                anchors.margins: 8
-                                spacing: 10
+                            Repeater {
+                                model: root.apps
 
-                                Rectangle {
-                                    width: 40
-                                    height: 36
+                                delegate: Rectangle {
+                                    id: appRow
+
+                                    required property var modelData
+                                    readonly property color accent: root.accentFor(modelData.tone)
+
+                                    width: parent.width
+                                    height: 52
                                     radius: 8
-                                    color: Qt.alpha(appRow.accent, 0.18)
+                                    color: appMouse.containsMouse ? root.palette.cardHover : root.palette.panelBackground
                                     border.width: 1
-                                    border.color: appRow.accent
+                                    border.color: appMouse.containsMouse ? accent : root.palette.frameBorder
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: appRow.modelData.icon
-                                        color: appRow.accent
-                                        font.pixelSize: 11
-                                        font.bold: true
+                                    Row {
+                                        anchors.fill: parent
+                                        anchors.margins: 8
+                                        spacing: 10
+
+                                        Rectangle {
+                                            width: 40
+                                            height: 36
+                                            radius: 8
+                                            color: Qt.alpha(appRow.accent, 0.18)
+                                            border.width: 1
+                                            border.color: appRow.accent
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: appRow.modelData.icon
+                                                color: appRow.accent
+                                                font.pixelSize: 11
+                                                font.bold: true
+                                            }
+                                        }
+
+                                        Column {
+                                            width: parent.width - 50
+                                            spacing: 1
+
+                                            Text {
+                                                width: parent.width
+                                                text: appRow.modelData.label
+                                                color: root.palette.primaryText
+                                                font.pixelSize: 13
+                                                font.bold: true
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: appRow.modelData.detail
+                                                color: root.palette.mutedText
+                                                font.pixelSize: 10
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: appMouse
+
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.launch(appRow.modelData.action)
                                     }
                                 }
-
-                                Column {
-                                    width: parent.width - 50
-                                    spacing: 1
-
-                                    Text {
-                                        width: parent.width
-                                        text: appRow.modelData.label
-                                        color: root.palette.primaryText
-                                        font.pixelSize: 13
-                                        font.bold: true
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Text {
-                                        width: parent.width
-                                        text: appRow.modelData.detail
-                                        color: root.palette.mutedText
-                                        font.pixelSize: 10
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: appMouse
-
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.launch(appRow.modelData.action)
                             }
                         }
                     }
