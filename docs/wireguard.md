@@ -45,11 +45,11 @@ vary on other systems; verify them for each setup.
 ## Optional kill switch
 
 The kill switch is off by default. To use it, select a profile and choose
-**Arm kill switch**. PF must already be enabled, and the installed PF rules
+**Arm Kill Switch**, then confirm. PF must already be enabled, and the installed PF rules
 must match BSDRunner's current managed firewall profile. The profile must have
 one numeric IPv4 peer endpoint. Arm it before connecting or while the selected
 profile is connected; the switch remains armed if connection fails, the tunnel
-drops, or you disconnect it. Choose **Disable / recover** to restore the saved
+drops, or you disconnect it. Choose **Disarm Kill Switch** and confirm to restore the saved
 firewall profile and allow normal network access again.
 
 Arming clears existing PF states, interrupting established connections. The
@@ -64,7 +64,7 @@ Protection does not persist across reboot. Other privileged tools can disable
 PF or replace its rules; traffic can escape before the panel detects the
 change. The status reports the result of the last check, not a continuous
 guarantee. If status is **degraded** or unavailable, do not rely on the kill
-switch; use **Disable / recover** or inspect PF directly. An interface or
+switch; use **Recover Kill Switch** to recover or inspect PF directly. An interface or
 handshake alone does not prove working routes, DNS, or connectivity.
 
 The kill switch does not reconfigure Unbound or the DNS Cache panel. DNS

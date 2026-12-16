@@ -262,7 +262,7 @@ ShellRoot {
         pendingAction = action; pendingName = selected ? selected.name : ""; confirmOpen = true
     }
     function confirmText() {
-        if (pendingAction === "kill-enable") return "Arm the kill switch for " + pendingName + "? Existing connections will be cleared; LAN access, jail traffic and port forwards may stop. UDP to the VPN endpoint, DHCP and network discovery remain allowed. Protection does not persist across reboot."
+        if (pendingAction === "kill-enable") return "Arm the kill switch for " + pendingName + "? Existing connections will be cleared; LAN access, jail traffic and port forwards may stop. UDP to the VPN endpoint, DHCP and network discovery remain allowed."
         if (pendingAction === "kill-disable") return "Disable or recover the kill switch? Normal network access can resume and traffic may leave outside the VPN."
         if (pendingAction === "connect") return "Connect " + pendingName + "? This may change routes and DNS. " + (killState === "armed" ? "The kill switch is armed." : "Kill-switch protection is not verified.")
         if (pendingAction === "disconnect") return "Disconnect " + pendingName + "? " + (killState === "armed" ? "The kill switch stays armed." : "Traffic may return to your normal network.")
@@ -346,6 +346,7 @@ ShellRoot {
     component Button: Rectangle {
         id: button
         property string label: ""
+        property string tooltip: ""
         property bool enabledAction: true
         property color tone: root.palette.accent
         signal clicked()
@@ -354,33 +355,39 @@ ShellRoot {
         color: buttonMouse.containsMouse && enabledAction ? root.palette.cardHover : root.palette.cardBackground
         border.width: 1; border.color: tone
         Text { anchors.centerIn: parent; text: button.label; color: root.palette.primaryText; font.pixelSize: 12; font.bold: true }
-        MouseArea { id: buttonMouse; anchors.fill: parent; hoverEnabled: true; enabled: button.enabledAction; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
+        MouseArea { id: buttonMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: button.enabledAction ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: { if (button.enabledAction) button.clicked() } }
+        Rectangle {
+            visible: button.tooltip !== "" && buttonMouse.containsMouse; z: 3
+            width: 330; height: buttonTip.implicitHeight + 20; x: button.width - width; y: button.height + 5; radius: 8
+            color: root.palette.cardBackground; border.width: 1; border.color: root.palette.frameBorder
+            Text { id: buttonTip; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10; text: button.tooltip; color: root.palette.primaryText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+        }
     }
     FloatingWindow {
         id: window
         title: "BSDRunner WireGuard"
         visible: true
-        minimumSize: Qt.size(950, root.showStatus ? 640 : 582); maximumSize: Qt.size(950, root.showStatus ? 640 : 582)
+        minimumSize: Qt.size(950, root.showStatus ? 578 : 520); maximumSize: Qt.size(950, root.showStatus ? 578 : 520)
         color: "transparent"
         Rectangle {
             anchors.fill: parent; color: root.palette.frameBackground
             Column {
                 anchors.fill: parent; anchors.margins: 18; spacing: 10
                 Row {
-                    width: parent.width; height: 56; spacing: 15
+                    width: parent.width; height: 56; spacing: 15; z: 2
                     Column {
-                        width: parent.width - 150; spacing: 4
+                        width: parent.width - 300; spacing: 4
                         Text { text: "WIREGUARD VPN"; color: root.palette.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 2 }
                         Text { text: "VPN Connections"; color: root.palette.primaryText; font.pixelSize: 25; font.bold: true }
                     }
                     Button { label: "Import profile"; enabledAction: !root.busy; onClicked: { root.importPath = ""; root.importName = ""; root.importOpen = true } }
-                }
-                Rectangle {
-                    width: parent.width; height: 52; radius: 10; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.warning
-                    Row {
-                        anchors.fill: parent; anchors.margins: 7; spacing: 10
-                        Text { width: parent.width - 140; height: parent.height; text: root.killMessage + " Protection does not persist across reboot."; color: root.palette.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; verticalAlignment: Text.AlignVCenter }
-                        Button { width: 130; height: 36; label: root.killState === "off" ? "Arm kill switch" : "Disable / recover"; tone: root.palette.warning; enabledAction: root.killState !== "unknown" && !root.busy && (root.killState !== "off" || (!!root.selected && root.selected.safe)); onClicked: root.ask(root.killState === "off" ? "kill-enable" : "kill-disable") }
+                    Button {
+                        width: 150
+                        label: root.killState === "off" ? "Arm Kill Switch" : root.killState === "armed" ? "Disarm Kill Switch" : root.killState === "degraded" ? "Recover Kill Switch" : "Kill Switch: Unknown"
+                        tone: root.killState === "degraded" || root.killState === "unknown" ? root.palette.warning : root.palette.accent
+                        tooltip: root.killMessage + " Protection does not persist across reboot."
+                        enabledAction: root.killState !== "unknown" && !root.busy && (root.killState !== "off" || (!!root.selected && root.selected.safe))
+                        onClicked: root.ask(root.killState === "off" ? "kill-enable" : "kill-disable")
                     }
                 }
                 Row {
