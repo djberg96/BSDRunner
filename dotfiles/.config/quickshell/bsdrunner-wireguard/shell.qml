@@ -376,11 +376,12 @@ ShellRoot {
                 Row {
                     width: parent.width; height: 56; spacing: 15; z: 2
                     Column {
-                        width: parent.width - 300; spacing: 4
+                        width: parent.width - 435; spacing: 4
                         Text { text: "WIREGUARD VPN"; color: root.palette.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 2 }
                         Text { text: "VPN Connections"; color: root.palette.primaryText; font.pixelSize: 25; font.bold: true }
                     }
                     Button { label: "Import profile"; enabledAction: !root.busy; onClicked: { root.importPath = ""; root.importName = ""; root.importOpen = true } }
+                    Button { label: "Check DNS"; enabledAction: !dnsProcess.running && !root.busy; onClicked: root.startDns("check") }
                     Button {
                         width: 150
                         label: root.killState === "off" ? "Arm Kill Switch" : root.killState === "armed" ? "Disarm Kill Switch" : root.killState === "degraded" ? "Recover Kill Switch" : "Kill Switch: Unknown"
@@ -481,7 +482,7 @@ ShellRoot {
                         Row {
                             width: parent.width; height: 27; z: 2
                             Row {
-                                width: parent.width - 120; height: parent.height; spacing: 7
+                                width: parent.width; height: parent.height; spacing: 7
                                 Text { anchors.verticalCenter: parent.verticalCenter; text: "DNS"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
                                 Rectangle {
                                     id: dnsHelp
@@ -503,7 +504,6 @@ ShellRoot {
                                     }
                                 }
                             }
-                            Button { width: 120; height: 27; label: "Check DNS"; enabledAction: !dnsProcess.running && !root.busy; onClicked: root.startDns("check") }
                         }
                         Grid {
                             width: parent.width; columns: 2; columnSpacing: 14; rowSpacing: 6
