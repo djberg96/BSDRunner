@@ -13,13 +13,13 @@ interfaces it shows the peer endpoint, last handshake, and transfer counters.
 An interface can be up without a working handshake; a quiet tunnel can also have
 an old handshake. Neither state alone proves that traffic is protected.
 
-**Check IP** makes an HTTPS request to [ipify](https://www.ipify.org/) and shows
-the external address it returns. The service sees the source address of the
-request. The result represents whichever IP family the request used; browser
-proxies, the other IP family, and other applications can use different paths.
-A successful result does not prove that all traffic is protected. If a check
-fails, the panel shows it as unavailable. A VPN connection change clears the
-previous result; use Check IP again to get a fresh address.
+**Check IP** makes separate IPv4 and IPv6 HTTPS requests to
+[ipify](https://www.ipify.org/) and shows the addresses it returns. The service
+sees the source address of each request. An unavailable result can have several
+causes and does not prove that traffic is blocked. Browser proxies and other
+applications can use different paths, so a successful result does not prove
+that all traffic is protected. A VPN connection change clears the previous
+results; use Check IP again to get fresh addresses.
 
 Import selects a `.conf` file and a 1–15 character interface name. BSDRunner
 copies it into the profile directory with root ownership and mode 600. It does

@@ -37,8 +37,8 @@ ShellRoot {
     property bool killExited: false
     property int killExitCode: 0
     property bool killRefreshPending: false
-    property string externalIp: "Not checked"
-    property string externalFamily: ""
+    property string externalIpv4: "Not checked"
+    property string externalIpv6: "Not checked"
     property string externalOutput: ""
     property bool externalExited: false
     property bool externalStdoutDone: false
@@ -285,11 +285,11 @@ ShellRoot {
         if (killRefreshPending) { killRefreshPending = false; refreshKillSwitch() }
     }
     function invalidateExternalIp() {
-        externalGeneration++; externalIp = "Not checked"; externalFamily = ""
+        externalGeneration++; externalIpv4 = "Not checked"; externalIpv6 = "Not checked"
     }
     function refreshExternalIp() {
         if (busy || externalIpProcess.running) return
-        externalIp = "Checking…"; externalFamily = ""
+        externalIpv4 = "Checking…"; externalIpv6 = "Checking…"
         externalRequestGeneration = externalGeneration
         externalOutput = ""; externalExited = false; externalStdoutDone = false; externalStderrDone = false; externalExitCode = 0
         externalIpProcess.command = ["sh", ipBackend]
@@ -300,9 +300,9 @@ ShellRoot {
         if (externalRequestGeneration === externalGeneration && !busy) {
             var payload = null
             try { payload = JSON.parse(externalOutput) } catch (e) {}
-            if (externalExitCode === 0 && payload && payload.ok && payload.address) {
-                externalIp = payload.address; externalFamily = payload.family || ""
-            } else { externalIp = "Unavailable"; externalFamily = "" }
+            if (externalExitCode === 0 && payload && payload.ok) {
+                externalIpv4 = payload.ipv4 || "Unavailable"; externalIpv6 = payload.ipv6 || "Unavailable"
+            } else { externalIpv4 = "Unavailable"; externalIpv6 = "Unavailable" }
         }
     }
     Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch() }
@@ -414,9 +414,13 @@ ShellRoot {
                         Column {
                             anchors.fill: parent; anchors.margins: 18; spacing: 11
                             Row {
-                                width: parent.width; height: 28; spacing: 8; z: 2
+                                width: parent.width; height: 32; spacing: 8; z: 2
                                 Text { width: 170; anchors.verticalCenter: parent.verticalCenter; text: root.selected ? root.selected.name : "No profile selected"; color: root.palette.primaryText; font.pixelSize: 22; font.bold: true; elide: Text.ElideRight }
-                                Text { width: parent.width - 170 - 18 - 16; anchors.verticalCenter: parent.verticalCenter; text: "External " + (root.externalFamily ? root.externalFamily : "IP") + ": " + root.externalIp; color: root.palette.secondaryText; font.pixelSize: 12; elide: Text.ElideRight }
+                                Column {
+                                    width: parent.width - 170 - 18 - 16; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                                    Text { width: parent.width; text: "External IPv4: " + root.externalIpv4; color: root.palette.secondaryText; font.pixelSize: 11; elide: Text.ElideRight }
+                                    Text { width: parent.width; text: "External IPv6: " + root.externalIpv6; color: root.palette.secondaryText; font.pixelSize: 11; elide: Text.ElideRight }
+                                }
                                 Rectangle {
                                     id: ipHelp
                                     anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; radius: 9
@@ -427,7 +431,7 @@ ShellRoot {
                                         visible: ipHelpMouse.containsMouse; z: 2; x: -width + ipHelp.width; y: ipHelp.height + 5
                                         width: 380; height: ipHelpText.implicitHeight + 20; radius: 8
                                         color: root.palette.cardBackground; border.width: 1; border.color: root.palette.frameBorder
-                                        Text { id: ipHelpText; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10; text: "Check IP queries ipify.org, which sees the address used for the request. This checks one IP family and does not verify browser or other traffic."; color: root.palette.primaryText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                        Text { id: ipHelpText; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10; text: "Check IP makes separate IPv4 and IPv6 requests to ipify.org, which sees their source addresses. Unavailable does not prove that a family is blocked, and the results do not verify browser or other traffic."; color: root.palette.primaryText; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                     }
                                 }
                             }
