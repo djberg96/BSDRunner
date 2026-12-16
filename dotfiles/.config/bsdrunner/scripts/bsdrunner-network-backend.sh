@@ -1234,8 +1234,19 @@ join_network() {
         exit 1
     fi
 
-    old_network="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' '$4 ~ /\[CURRENT\]/ { print $1; exit }')"
-    existing_network="$(wpa_cli -i "$iface" list_networks 2>/dev/null | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh" | awk -F '\t' -v ssid="$target_ssid" '$2 == ssid { print $1; exit }')"
+    networks="$(wpa_cli -i "$iface" list_networks 2>/dev/null | sh "$(dirname "$0")/bsdrunner-wifi-decode.sh")"
+    old_network="$(printf '%s\n' "$networks" | awk -F '\t' '$4 ~ /\[CURRENT\]/ { print $1; exit }')"
+    old_ssid="$(printf '%s\n' "$networks" | awk -F '\t' -v id="$old_network" '$1 == id {print $2; exit}')"
+    old_bssid="$(wpa_cli -i "$iface" status 2>/dev/null | awk -F= '$1 == "bssid" {print tolower($2); exit}')"
+    existing_network="$(printf '%s\n' "$networks" | awk -F '\t' -v ssid="$target_ssid" -v current="$old_network" '
+        $2 == ssid { count++; saved=$1; if ($1 == current) active=$1 }
+        END { if (active != "") print active; else if (count == 1) print saved; else if (count > 1) print "ambiguous" }
+    ')"
+    if [ -z "$passphrase" ] && [ "$existing_network" = ambiguous ]; then
+        write_last_result error "Multiple saved Wi-Fi profiles have this name. Enter the password to choose credentials."
+        emit_action_result false "Multiple saved Wi-Fi profiles have this name. Enter the password to choose credentials." "$target_ssid"
+        exit 1
+    fi
     network_id=""
     new_network=""
     network_switched=no
@@ -1255,33 +1266,62 @@ $details"
         return 0
     }
 
+    restore_enabled_networks() {
+        selected_id="$1"
+        enabled_ids="$(printf '%s\n' "$networks" | awk -F '\t' -v selected="$selected_id" '$1 ~ /^[0-9]+$/ && $1 != selected && $4 !~ /DISABLED/ {print $1}')"
+        availability_ok=yes
+        for enabled_id in $enabled_ids; do
+            enable_reply="$(run_privileged wpa_cli -i "$iface" enable_network "$enabled_id" 2>/dev/null || true)"
+            [ "$enable_reply" = OK ] || availability_ok=no
+        done
+        [ "$availability_ok" = yes ]
+    }
+
     rollback_join() {
         restored=no
+        restore_bssid=no
+        restore_config_after=no
+        if [ "$changed_existing_bssid" = yes ] && [ -n "$network_id" ]; then
+            if [ "$network_switched" = yes ] && [ "$network_id" = "$old_network" ] && [ -n "$old_bssid" ]; then
+                restore_config_after=yes
+                reply="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "$old_bssid" 2>/dev/null || true)"
+                [ "$reply" = OK ] && restore_bssid=yes
+            else
+                run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "${previous_bssid:-any}" >/dev/null 2>&1 || true
+            fi
+        fi
         if [ "$network_switched" = yes ] && [ -n "$old_network" ]; then
             reply="$(run_privileged wpa_cli -i "$iface" select_network "$old_network" 2>/dev/null || true)"
+            if [ "$restore_bssid" = yes ]; then
+                run_privileged wpa_cli -i "$iface" reassociate >/dev/null 2>&1 || true
+            fi
         else
             reply=""
         fi
         if [ -n "$new_network" ]; then
             run_privileged wpa_cli -i "$iface" remove_network "$new_network" >/dev/null 2>&1 || true
         fi
-        if [ "$changed_existing_bssid" = "yes" ] && [ -n "$network_id" ]; then
-            run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "${previous_bssid:-any}" >/dev/null 2>&1 || true
-        fi
         if [ "$network_switched" = no ]; then
             return 0
         fi
-        [ "$reply" = OK ] || return 1
-        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
-            status="$(wpa_cli -i "$iface" status 2>/dev/null || true)"
-            restored_id="$(printf '%s\n' "$status" | awk -F= '$1 == "id" {print $2; exit}')"
-            restored_state="$(printf '%s\n' "$status" | awk -F= '$1 == "wpa_state" {print $2; exit}')"
-            if [ "$restored_id" = "$old_network" ] && [ "$restored_state" = COMPLETED ]; then
-                restored=yes
-                break
-            fi
-            sleep 1
-        done
+        if [ "$reply" = OK ]; then
+            for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+                status="$(wpa_cli -i "$iface" status 2>/dev/null || true)"
+                restored_id="$(printf '%s\n' "$status" | awk -F= '$1 == "id" {print $2; exit}')"
+                restored_state="$(printf '%s\n' "$status" | awk -F= '$1 == "wpa_state" {print $2; exit}')"
+                restored_bssid="$(printf '%s\n' "$status" | awk -F= '$1 == "bssid" {print tolower($2); exit}')"
+                if [ "$restored_id" = "$old_network" ] && [ "$restored_state" = COMPLETED ] && { [ "$network_id" != "$old_network" ] || [ -z "$old_bssid" ] || [ "$restored_bssid" = "$old_bssid" ]; }; then
+                    restored=yes
+                    break
+                fi
+                sleep 1
+            done
+        fi
+        if [ "$restore_config_after" = yes ]; then
+            reply="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "${previous_bssid:-any}" 2>/dev/null || true)"
+            [ "$reply" = OK ] || restored=no
+        fi
+        restore_enabled_networks "$old_network" || restored=no
         [ "$restored" = yes ]
     }
 
@@ -1346,6 +1386,24 @@ $set_output"
             emit_action_result false "Invalid access point address." "$target_bssid"
             exit 1
         fi
+        target_seen() {
+            wpa_cli -i "$iface" scan_results 2>/dev/null | awk -F '\t' -v bssid="$target_bssid" 'tolower($1) == tolower(bssid) {found=1} END {exit !found}'
+        }
+        if ! target_seen; then
+            scan_reply="$(run_privileged wpa_cli -i "$iface" scan 2>/dev/null || true)"
+            if [ "$scan_reply" = OK ]; then
+                for _ in 1 2 3 4 5 6 7 8 9 10; do
+                    target_seen && break
+                    sleep 1
+                done
+            fi
+            if ! target_seen; then
+                rollback_join || true
+                write_last_result warning "The selected access point was not found in the refreshed Wi-Fi scan."
+                emit_action_result false "The selected access point was not found in the refreshed Wi-Fi scan." "Refresh the scan and try again. Your current connection was not changed."
+                exit 1
+            fi
+        fi
         if [ -z "$new_network" ]; then
             previous_bssid="$(wpa_cli -i "$iface" list_networks 2>/dev/null | awk -F '\t' -v id="$network_id" '$1 == id { print $3; exit }')"
             changed_existing_bssid=yes
@@ -1359,15 +1417,35 @@ $set_output"
         append_output "Selected access point temporarily." "$bssid_output"
     fi
 
+    network_switched=yes
     if ! select_output="$(run_privileged wpa_cli -i "$iface" select_network "$network_id" 2>&1)" || [ "$select_output" != OK ]; then
-        rollback_join || true
-        write_last_result error "Could not select Wi-Fi network."
-        emit_action_result false "Could not select Wi-Fi network." "$output
+        if rollback_join; then
+            message="Could not select Wi-Fi network; restored previous network."
+        else
+            message="Could not select Wi-Fi network; could not confirm the previous connection. Use wireless recovery if needed."
+        fi
+        write_last_result error "$message"
+        emit_action_result false "$message" "$output
 $select_output"
         exit 1
     fi
-    network_switched=yes
     append_output "Selected network." "$select_output"
+
+    # Selecting the already-active network can be a no-op even after changing
+    # its BSSID restriction. Explicitly reassociate to the requested AP.
+    if [ -n "$target_bssid" ] && [ "$network_id" = "$old_network" ] && [ "$old_bssid" != "$(printf '%s' "$target_bssid" | tr '[:upper:]' '[:lower:]')" ]; then
+        if ! reassociate_output="$(run_privileged wpa_cli -i "$iface" reassociate 2>&1)" || [ "$reassociate_output" != OK ]; then
+            if rollback_join; then
+                message="Wi-Fi reassociation failed; restored previous network."
+            else
+                message="Wi-Fi reassociation failed; could not confirm the previous connection. Use wireless recovery if needed."
+            fi
+            write_last_result warning "$message"
+            emit_action_result false "$message" "$output"
+            exit 1
+        fi
+        append_output "Requested reassociation to the selected access point." "$reassociate_output"
+    fi
 
     joined=no
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -1394,19 +1472,38 @@ $select_output"
     fi
 
     roaming_restored=yes
+    alternate_profile=no
     if [ -n "$target_bssid" ]; then
-        if ! bssid_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "${previous_bssid:-any}" 2>&1)" || [ "$bssid_output" != OK ]; then
+        if [ -n "$new_network" ] && [ -n "$passphrase" ] && [ "$target_ssid" = "$old_ssid" ]; then
+            alternate_profile=yes
+            append_output "The separate credentials are tied to the selected access point."
+        elif ! bssid_output="$(run_privileged wpa_cli -i "$iface" set_network "$network_id" bssid "${previous_bssid:-any}" 2>&1)" || [ "$bssid_output" != OK ]; then
             roaming_restored=no
         else
             append_output "Restored the previous roaming setting." "$bssid_output"
         fi
     fi
 
+    availability_restored=yes
+    restore_enabled_networks "$network_id" || availability_restored=no
     dhcp_output="$(run_privileged service dhclient restart "$iface" 2>&1 || true)"
     append_output "Restarted DHCP." "$dhcp_output"
     if [ "$roaming_restored" != yes ]; then
         write_last_result warning "Joined $target_ssid, but could not restore its roaming setting."
         emit_action_result true "Joined $target_ssid, but could not restore its roaming setting." "$bssid_output"
+        return
+    fi
+    # A targeted switch using an existing profile restores its original BSSID
+    # restriction and does not change stored credentials or settings.
+    if [ -z "$new_network" ] && [ -n "$target_bssid" ]; then
+        append_output "Kept the existing saved profile unchanged."
+        if [ "$availability_restored" != yes ]; then
+            write_last_result warning "Joined $target_ssid, but could not restore all previously enabled Wi-Fi profiles."
+            emit_action_result true "Joined $target_ssid, but could not restore all previously enabled Wi-Fi profiles." "$output"
+            return
+        fi
+        write_last_result success "Joined $target_ssid."
+        emit_action_result true "Joined $target_ssid." "$output"
         return
     fi
     save_output="$(run_privileged wpa_cli -i "$iface" save_config 2>&1 || true)"
@@ -1418,6 +1515,17 @@ $select_output"
     fi
     append_output "Saved Wi-Fi configuration." "$save_output"
 
+    if [ "$availability_restored" != yes ]; then
+        write_last_result warning "Joined $target_ssid, but could not restore all previously enabled Wi-Fi profiles."
+        emit_action_result true "Joined $target_ssid, but could not restore all previously enabled Wi-Fi profiles." "$output"
+        return
+    fi
+
+    if [ "$alternate_profile" = yes ]; then
+        write_last_result success "Joined $target_ssid; the new profile is tied to this access point."
+        emit_action_result true "Joined $target_ssid; the new profile is tied to this access point." "$output"
+        return
+    fi
     write_last_result success "Joined $target_ssid."
     emit_action_result true "Joined $target_ssid." "$output"
 }

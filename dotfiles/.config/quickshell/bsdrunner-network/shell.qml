@@ -34,6 +34,8 @@ ShellRoot {
     property string joinSsid: ""
     property string joinBssid: ""
     property string joinPassword: ""
+    property bool joinSavedAvailable: false
+    property bool joinUseSaved: false
     property var interfaceInfo: ({})
     property var bluetoothInfo: ({})
     property var routeInfo: ({})
@@ -396,6 +398,8 @@ ShellRoot {
         joinSsid = row.ssid
         joinBssid = row.bssid || ""
         joinPassword = ""
+        joinSavedAvailable = row.ssid === ifaceValue("ssid") && profileBssid().length > 0
+        joinUseSaved = joinSavedAvailable
         joinDialogVisible = true
         hideFeatureTooltip()
     }
@@ -407,6 +411,8 @@ ShellRoot {
         joinSsid = ""
         joinBssid = ""
         joinPassword = ""
+        joinSavedAvailable = false
+        joinUseSaved = false
         joinDialogVisible = true
         hideFeatureTooltip()
     }
@@ -417,6 +423,8 @@ ShellRoot {
         joinSsid = ""
         joinBssid = ""
         joinPassword = ""
+        joinSavedAvailable = false
+        joinUseSaved = false
     }
 
     function refreshSnapshot() {
@@ -593,7 +601,7 @@ ShellRoot {
         var ssid = joinSsid.replace(/^\s+|\s+$/g, "")
         if (ssid.length === 0 || runningAction)
             return
-        var password = joinPassword
+        var password = joinUseSaved ? "" : joinPassword
         var bssid = joinBssid
         joinSsid = ssid
         closeJoinDialog()
@@ -2249,7 +2257,7 @@ ShellRoot {
 
                 Rectangle {
                     width: 360
-                    height: root.joinSsidEditable ? 294 : 238
+                    height: root.joinSavedAvailable ? (root.joinUseSaved ? 252 : 310) : (root.joinSsidEditable ? 294 : 238)
                     anchors.centerIn: parent
                     radius: 8
                     color: root.palette.cardBackground
@@ -2335,7 +2343,25 @@ ShellRoot {
 
                         Text {
                             width: parent.width
-                            text: "Password"
+                            visible: root.joinSavedAvailable
+                            text: root.joinUseSaved ? "Use the saved credentials for this network." : "Different credentials will be saved for this access point."
+                            color: root.palette.secondaryText
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Text {
+                            visible: root.joinSavedAvailable
+                            text: root.joinUseSaved ? "Use a different password" : "Use saved credentials instead"
+                            color: root.palette.accent
+                            font.pixelSize: 12
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.joinUseSaved = !root.joinUseSaved; root.joinPassword = ""; if (!root.joinUseSaved) joinPasswordInput.forceActiveFocus() } }
+                        }
+
+                        Text {
+                            width: parent.width
+                            visible: !root.joinUseSaved
+                            text: root.joinSavedAvailable ? "Password" : "Password (leave blank for a saved or open network)"
                             color: root.palette.secondaryText
                             font.pixelSize: 12
                         }
@@ -2343,6 +2369,7 @@ ShellRoot {
                         Rectangle {
                             width: parent.width
                             height: 38
+                            visible: !root.joinUseSaved
                             radius: 6
                             color: root.palette.panelBackground
                             border.width: 1
@@ -2362,7 +2389,7 @@ ShellRoot {
                                 selectionColor: root.palette.accent
                                 font.pixelSize: 13
                                 clip: true
-                                focus: root.joinDialogVisible && !root.joinSsidEditable
+                                focus: root.joinDialogVisible && !root.joinSsidEditable && !root.joinUseSaved
                                 onTextChanged: root.joinPassword = text
                                 onAccepted: root.runJoin()
                             }
@@ -2409,7 +2436,7 @@ ShellRoot {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "Join"
+                                    text: root.joinUseSaved ? "Use saved" : "Join"
                                     color: root.palette.accent
                                     font.pixelSize: 12
                                     font.bold: true
