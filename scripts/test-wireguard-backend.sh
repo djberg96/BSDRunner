@@ -22,6 +22,7 @@ CONFIG
 sh "$backend" import "$work/source.conf" proton | jq -e '.ok' >/dev/null
 [ "$(stat -f '%Lp' "$work/profiles/proton.conf")" = 600 ]
 sh "$backend" snapshot > "$work/status"
+sh "$backend" _killswitch-params proton | jq -e '.ok and .interface == "proton" and .address == "203.0.113.9" and .port == "51820"' >/dev/null
 jq -e '.ok and (.profiles | length == 1) and .profiles[0].safe and (.profiles[0].name == "proton") and (.profiles[0].active == false) and (.profiles[0].routes | contains("::/0"))' "$work/status" >/dev/null
 if grep -q 'AAAAAAAAAAAAAAAA' "$work/status"; then echo 'Private key leaked into status' >&2; exit 1; fi
 if sh "$backend" import "$work/source.conf" proton > "$work/reject"; then echo 'Existing profile was overwritten' >&2; exit 1; fi

@@ -11,7 +11,7 @@ fi
 error() { jq -cn --arg message "$1" '{ok:false,message:$message}'; exit 1; }
 summary() {
     [ -f "$dns_backend" ] || error 'BSDRunner DNS status is unavailable.'
-    snapshot="$(sh "$dns_backend" snapshot 2>/dev/null)" || error 'Unable to read BSDRunner DNS status.'
+    snapshot="$(sh "$dns_backend" resolver-snapshot 2>/dev/null)" || error 'Unable to read BSDRunner DNS status.'
     printf '%s' "$snapshot" | jq -e '.ok == true and (.resolver | type == "object")' >/dev/null 2>&1 || error 'BSDRunner DNS status was invalid.'
     work="$(mktemp -d "${TMPDIR:-/tmp}/bsdrunner-vpn-dns.XXXXXXXX")" || error 'Unable to collect DNS status.'
     trap 'rm -rf "$work"' EXIT HUP INT TERM

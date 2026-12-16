@@ -31,6 +31,7 @@ run_backend() {
     BSDRUNNER_PF_PROFILE_SCRIPT="$renderer" \
     BSDRUNNER_PF_CONFIG_FILE="$config_file" \
     BSDRUNNER_PF_TEST_LOG="$command_log" \
+    BSDRUNNER_PF_TEST_KILLSWITCH_MARKER="$test_root/killswitch" \
     BSDRUNNER_PF_TEST_VALIDATE_FAIL="${BSDRUNNER_PF_TEST_VALIDATE_FAIL:-0}" \
     sh "$backend" "$@"
 }
@@ -51,6 +52,15 @@ printf '%s\n' \
     'jail_interface=bastille0' \
     'jail_ext_if=wlan0' >"$profile_dir/profile.conf"
 : >"$command_log"
+
+mkdir "$test_root/killswitch"
+touch "$test_root/killswitch/session"
+if run_backend set dns_leak_protection no > "$test_root/guard.json"; then fail 'firewall changes must be rejected while the VPN policy is present'; fi
+jq -e '.ok == false and (.message | contains("kill switch"))' "$test_root/guard.json" >/dev/null || fail 'guard should explain how to unblock changes'
+grep -Fx 'dns_leak_protection=yes' "$profile_dir/profile.conf" >/dev/null || fail 'guard must run before changing settings'
+rm "$test_root/killswitch/session"
+rmdir "$test_root/killswitch"
+pass 'VPN policy marker prevents managed firewall changes before mutation'
 
 snapshot_output="$test_root/snapshot.json"
 run_backend snapshot >"$snapshot_output"

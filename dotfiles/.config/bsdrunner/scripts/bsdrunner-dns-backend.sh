@@ -710,6 +710,18 @@ configure_public_forwarders() {
     printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$retire_output" "$tls_output" "$forwarder_output" "$setup_output" "$check_output" "$restart_output"
 }
 
+emit_resolver_snapshot() {
+    state="$(service_state)"
+    local_active="$(local_resolver_active)"
+    printf '{"ok":true,"service":{"running":%s},"resolver":{"local_active":%s,"nameservers":' \
+        "$(if [ "$state" = running ]; then printf true; else printf false; fi)" \
+        "$(bool_json "$local_active")"
+    nameservers_json
+    printf ',"forwarders":'
+    forwarders_json
+    printf '}}\n'
+}
+
 emit_snapshot() {
     state="$(service_state)"
     boot_value="$(sysrc_value local_unbound_enable)"
@@ -1109,6 +1121,9 @@ Upstream transport: Plain DNS"
 case "$action" in
     snapshot)
         emit_snapshot
+        ;;
+    resolver-snapshot)
+        emit_resolver_snapshot
         ;;
     enable)
         do_enable

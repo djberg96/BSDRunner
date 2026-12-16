@@ -4612,6 +4612,23 @@ if [ -n "$fixture_file" ]; then
     esac
 fi
 
+# Jail lifecycle and policy operations can reload PF or its anchors. Share the
+# firewall lock so they cannot race kill-switch activation or recovery.
+case "$action" in
+    start|stop|restart|policy-set|forward-add|forward-remove|network-setup|create|blackship-project-setup|blackship-manifest-split|blackship-preset-create|blackship-manifest-apply|blackship-resource-limits|blackship-delete)
+        if [ "${BSDRUNNER_PF_LOCK_HELD:-}" != 1 ]; then
+            firewall_dir="${HOME}/.config/bsdrunner/pf"
+            if [ "$test_mode" = 1 ]; then firewall_dir="${state_dir}/pf-lock"; fi
+            mkdir -p "$firewall_dir"
+            exec lockf -k -t 15 "$firewall_dir/firewall.lock" env BSDRUNNER_PF_LOCK_HELD=1 sh "$0" "$@"
+        fi
+        if [ -f /var/run/bsdrunner-killswitch/session ]; then
+            emit_action_result false 'The WireGuard kill switch is active or needs recovery.' 'Disable or recover it before changing jail networking or lifecycle.'
+            exit 1
+        fi
+        ;;
+esac
+
 case "$action" in
     snapshot)
         emit_snapshot

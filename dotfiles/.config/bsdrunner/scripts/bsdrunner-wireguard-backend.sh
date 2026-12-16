@@ -124,10 +124,28 @@ root_import() {
     rm -f "$staged"
     result true "Imported $name. The source file was not removed; protect or delete it separately."
 }
+root_killswitch_params() {
+    privileged || fail 'Privilege is required to inspect the protected profile.'
+    name="${1:-}"
+    secure_profile "$name" || fail 'The profile is missing, insecure, or contains unsupported options.'
+    endpoint="$(awk -F= '
+      tolower($1) ~ /^[[:space:]]*endpoint[[:space:]]*$/ {
+        value=$2; gsub(/^[[:space:]]+|[[:space:]]+$/, "", value); count++
+      }
+      END { if (count == 1) print value; else exit 1 }
+    ' "$profile_dir/$name.conf")" || fail 'The kill switch requires exactly one numeric IPv4 endpoint.'
+    case "$endpoint" in *:*) address="${endpoint%:*}"; port="${endpoint##*:}" ;; *) fail 'The kill switch requires a numeric IPv4 endpoint and UDP port.' ;; esac
+    jq -cn --arg interface "$name" --arg address "$address" --arg port "$port" '{ok:true,interface:$interface,address:$address,port:$port}'
+}
 root_action() {
     privileged || fail 'Privilege is required to change a VPN connection.'
     verb="$1"; name="$2"
     secure_profile "$name" || fail 'Profile is missing, insecure, invalid, or contains unsupported fields or hooks.'
+    if [ -f /var/run/bsdrunner-killswitch/session ] && { [ "$verb" = connect ] || [ "$verb" = restart ]; }; then
+        [ -f /var/run/bsdrunner-killswitch/interface ] && [ "$(cat /var/run/bsdrunner-killswitch/interface)" = "$name" ] || fail 'The kill switch is configured for a different profile or needs recovery.'
+        kill_status="$(sh "${HOME}/.config/bsdrunner/scripts/bsdrunner-wireguard-killswitch.sh" _snapshot 2>/dev/null || true)"
+        printf '%s\n' "$kill_status" | jq -e '.state == "armed"' >/dev/null 2>&1 || fail 'Kill-switch protection cannot be verified. Recover it before connecting.'
+    fi
     interfaces="$(wg show interfaces 2>/dev/null)" || fail 'Unable to read WireGuard interfaces.'
     active=false; case " $interfaces " in *" $name "*) active=true ;; esac
     case "$verb" in
@@ -150,7 +168,7 @@ root_action() {
             fail "Could not connect $name. $reason"
         fi
     fi
-    case "$verb" in connect) msg="Interface started. A handshake is still needed to confirm communication." ;; disconnect) msg="Disconnected $name. Traffic may use your normal network again." ;; restart) msg="Restarted $name. A handshake is still needed to confirm communication." ;; esac
+    case "$verb" in connect) msg="Interface started. A handshake is still needed to confirm communication." ;; disconnect) msg="Disconnected $name. Check kill-switch status before relying on network protection." ;; restart) msg="Restarted $name. A handshake is still needed to confirm communication." ;; esac
     result true "$msg"
 }
 action="${1:-snapshot}"; shift || true
@@ -158,9 +176,18 @@ case "$action" in
     snapshot|import|connect|disconnect|restart)
         command -v jq >/dev/null 2>&1 || { printf '{"ok":false,"message":"jq is required."}\n'; exit 1; }
         command -v mdo >/dev/null 2>&1 || fail 'mdo is required for protected profile and interface access.'
+        case "$action" in
+            connect|disconnect|restart)
+                lock_dir="${HOME}/.config/bsdrunner/pf"
+                if [ "${BSDRUNNER_WG_TEST_MODE:-}" = 1 ] && [ "$(id -u)" != 0 ]; then lock_dir="${BSDRUNNER_WG_TEST_DIR:?}/.."; fi
+                mkdir -p "$lock_dir"
+                exec lockf -k -t 15 "$lock_dir/firewall.lock" mdo -- sh "$0" "_$action" "$@"
+                ;;
+        esac
         exec mdo -- sh "$0" "_$action" "$@"
         ;;
     _snapshot) snapshot ;;
+    _killswitch-params) root_killswitch_params "${1:-}" ;;
     _import) root_import "${1:-}" "${2:-}" ;;
     _connect|_disconnect|_restart) root_action "${action#_}" "${1:-}" ;;
     *) fail 'Unknown WireGuard action.' ;;

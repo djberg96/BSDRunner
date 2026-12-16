@@ -283,8 +283,9 @@ sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard.sh
 ```
 
 The panel shows interface state, handshake age, traffic, profile routes, and
-DNS settings. It does not include a kill switch. See [WireGuard](docs/wireguard.md)
-for profile requirements, DNS behavior, and testing.
+DNS settings. It also offers an optional session-only PF kill switch. See
+[WireGuard](docs/wireguard.md) for its limits, profile requirements, DNS
+behavior, and testing.
 
 ## Wayland Login
 

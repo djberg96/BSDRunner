@@ -9,6 +9,7 @@ ShellRoot {
     ThemeLoader { id: themeLoader }
     readonly property var palette: themeLoader.palette
     readonly property string backend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-backend.sh"
+    readonly property string killBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-killswitch.sh"
     readonly property string dnsBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-dns.sh"
     property var profiles: []
     property string selectedName: ""
@@ -28,6 +29,13 @@ ShellRoot {
     property bool dnsSummaryFailed: false
     property string statusMessage: "Loading WireGuard status…"
     property string statusTone: "info"
+    property string killState: "unknown"
+    property string killMessage: "Checking kill switch…"
+    property string killOutput: ""
+    property bool killOutputDone: false
+    property bool killExited: false
+    property int killExitCode: 0
+    property bool killRefreshPending: false
     property bool busy: false
     property bool loading: false
     property string currentAction: ""
@@ -170,8 +178,12 @@ ShellRoot {
         exited = false; stdoutDone = false; stderrDone = false
         loading = action === "snapshot"
         busy = action !== "snapshot"
+        if (action === "kill-enable" || action === "kill-disable") { killState = "unknown"; killMessage = "Updating kill switch…" }
         if (busy) { statusTone = "info"; statusMessage = "Running " + action + "…" }
-        process.command = action === "import" ? ["sh", backend, action, path, name] : ["sh", backend, action, name || ""]
+        if (action === "kill-enable" || action === "kill-disable")
+            process.command = ["sh", killBackend, action === "kill-enable" ? "enable" : "disable", name || ""]
+        else
+            process.command = action === "import" ? ["sh", backend, action, path, name] : ["sh", backend, action, name || ""]
         process.running = true
     }
     function finish() {
@@ -183,6 +195,7 @@ ShellRoot {
         if (exitCode !== 0 || !payload || !payload.ok) {
             statusTone = "error"
             statusMessage = payload && payload.message ? payload.message : (errorText.trim() || "Unable to complete WireGuard action.")
+            if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
             return
         }
         if (action === "snapshot") {
@@ -198,6 +211,7 @@ ShellRoot {
         } else {
             if (action === "import") { selectedName = actionName; importOpen = false }
             statusTone = "success"; statusMessage = payload.message || "Action completed."
+            if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
             dnsInfo = null
             dnsStatus = "Refreshing DNS status…"
             dnsTone = "info"
@@ -207,17 +221,34 @@ ShellRoot {
         }
     }
     function ask(action) {
-        if (!selected || busy || loading) return
-        pendingAction = action; pendingName = selected.name; confirmOpen = true
+        if ((!selected && action !== "kill-disable") || busy || loading) return
+        pendingAction = action; pendingName = selected ? selected.name : ""; confirmOpen = true
     }
     function confirmText() {
-        if (pendingAction === "connect") return "Connect " + pendingName + "? This may change routes and DNS. There is no kill switch."
-        if (pendingAction === "disconnect") return "Disconnect " + pendingName + "? Traffic may return to your normal network."
-        if (pendingAction === "restart") return "Restart " + pendingName + "? Traffic may use your normal network during the interruption."
+        if (pendingAction === "kill-enable") return "Arm the kill switch for " + pendingName + "? Existing connections will be cleared; LAN access, jail traffic and port forwards may stop. UDP to the VPN endpoint, DHCP and network discovery remain allowed. Protection does not persist across reboot."
+        if (pendingAction === "kill-disable") return "Disable or recover the kill switch? Normal network access can resume and traffic may leave outside the VPN."
+        if (pendingAction === "connect") return "Connect " + pendingName + "? This may change routes and DNS. " + (killState === "armed" ? "The kill switch is armed." : "Kill-switch protection is not verified.")
+        if (pendingAction === "disconnect") return "Disconnect " + pendingName + "? " + (killState === "armed" ? "The kill switch stays armed." : "Traffic may return to your normal network.")
+        if (pendingAction === "restart") return "Restart " + pendingName + "? " + (killState === "armed" ? "The kill switch stays armed." : "Traffic may use your normal network during the interruption.")
         return "Import " + importName + "? The private key will be copied to a root-only profile. The original file will remain where it is."
     }
-    Component.onCompleted: { start("snapshot", "", ""); startDns("summary") }
-    Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: root.start("snapshot", "", "") }
+    function refreshKillSwitch() {
+        if (killProcess.running) { killRefreshPending = true; return }
+        killOutput = ""; killOutputDone = false; killExited = false; killExitCode = 0
+        killProcess.command = ["sh", killBackend, "snapshot"]
+        killProcess.running = true
+    }
+    function finishKillSwitch() {
+        if (!killOutputDone || !killExited) return
+        var payload = null
+        try { payload = JSON.parse(killOutput) } catch (e) {}
+        if (killExitCode !== 0 || !payload || !payload.ok) {
+            killState = "unknown"; killMessage = "Kill-switch status unavailable; protection is not verified."
+        } else { killState = payload.state || "unknown"; killMessage = payload.message || "Kill-switch status unavailable." }
+        if (killRefreshPending) { killRefreshPending = false; refreshKillSwitch() }
+    }
+    Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch() }
+    Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: { root.start("snapshot", "", ""); root.refreshKillSwitch() } }
     Timer { interval: 15000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.startDns("summary") }
     Process {
         id: process
@@ -230,6 +261,11 @@ ShellRoot {
         stdout: StdioCollector { onStreamFinished: { root.dnsOutput = this.text; root.dnsStdoutDone = true; root.finishDns() } }
         stderr: StdioCollector { onStreamFinished: { root.dnsError = this.text; root.dnsStderrDone = true; root.finishDns() } }
         onExited: function(code) { root.dnsExit = code; root.dnsExited = true; root.finishDns() }
+    }
+    Process {
+        id: killProcess
+        stdout: StdioCollector { onStreamFinished: { root.killOutput = this.text; root.killOutputDone = true; root.finishKillSwitch() } }
+        onExited: function(code) { root.killExitCode = code; root.killExited = true; root.finishKillSwitch() }
     }
     Connections { target: Quickshell; function onLastWindowClosed() { Qt.quit() } }
     FileDialog {
@@ -276,7 +312,11 @@ ShellRoot {
                 }
                 Rectangle {
                     width: parent.width; height: 52; radius: 10; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.warning
-                    Text { anchors.fill: parent; anchors.margins: 11; text: "No kill switch is configured. If a tunnel disconnects, traffic may use your normal network. Interface up does not guarantee internet access or a recent handshake."; color: root.palette.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; verticalAlignment: Text.AlignVCenter }
+                    Row {
+                        anchors.fill: parent; anchors.margins: 7; spacing: 10
+                        Text { width: parent.width - 140; height: parent.height; text: root.killMessage + " Protection does not persist across reboot."; color: root.palette.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; verticalAlignment: Text.AlignVCenter }
+                        Button { width: 130; height: 36; label: root.killState === "off" ? "Arm kill switch" : "Disable / recover"; tone: root.palette.warning; enabledAction: root.killState !== "unknown" && !root.busy && !root.loading && (root.killState !== "off" || (!!root.selected && root.selected.safe)); onClicked: root.ask(root.killState === "off" ? "kill-enable" : "kill-disable") }
+                    }
                 }
                 Row {
                     width: parent.width; height: 320; spacing: 16
@@ -407,11 +447,11 @@ ShellRoot {
                 visible: root.confirmOpen; anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.65)
                 MouseArea { anchors.fill: parent }
                 Rectangle {
-                    anchors.centerIn: parent; width: 540; height: 200; radius: 12; color: root.palette.cardBackground; border.width: 1; border.color: root.palette.warning
+                    anchors.centerIn: parent; width: 540; height: 230; radius: 12; color: root.palette.cardBackground; border.width: 1; border.color: root.palette.warning
                     Column {
                         anchors.fill: parent; anchors.margins: 20; spacing: 16
                         Text { text: "Confirm " + root.pendingAction; color: root.palette.primaryText; font.pixelSize: 20; font.bold: true }
-                        Text { width: parent.width; height: 62; text: root.confirmText(); color: root.palette.secondaryText; font.pixelSize: 13; wrapMode: Text.WordWrap }
+                        Text { width: parent.width; height: 90; text: root.confirmText(); color: root.palette.secondaryText; font.pixelSize: 13; wrapMode: Text.WordWrap }
                         Row { spacing: 8
                             Button { label: "Cancel"; onClicked: root.confirmOpen = false }
                             Button { label: "Confirm"; tone: root.palette.warning; onClicked: { var action = root.pendingAction; root.confirmOpen = false; root.start(action, action === "import" ? root.importName : root.pendingName, root.importPath) } }

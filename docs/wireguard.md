@@ -34,15 +34,42 @@ tested Proton profile on the original BSDRunner system, local Unbound remained
 the resolver while traffic was routed through the tunnel. DNS and PF policy can
 vary on other systems; verify them for each setup.
 
-There is **no kill switch**. Disconnecting or losing the tunnel may allow
-traffic to use the normal network. The panel does not promise leak protection,
-and an active interface or handshake is not proof of working routes, DNS, or
-end-to-end connectivity.
+## Optional kill switch
+
+The kill switch is off by default. To use it, select a profile and choose
+**Arm kill switch**. PF must already be enabled, and the installed PF rules
+must match BSDRunner's current managed firewall profile. The profile must have
+one numeric IPv4 peer endpoint. Arm it before connecting or while the selected
+profile is connected; the switch remains armed if connection fails, the tunnel
+drops, or you disconnect it. Choose **Disable / recover** to restore the saved
+firewall profile and allow normal network access again.
+
+Arming clears existing PF states, interrupting established connections. The
+policy blocks ordinary traffic outside the selected WireGuard interface,
+including LAN traffic. Jail access, jail networking, and port forwards can
+stop working. BSDRunner prevents its managed firewall and jail controls from
+reloading the rules while the session is present. The policy allows WireGuard
+UDP to the configured endpoint, DHCP, and limited IPv6 neighbor discovery;
+those are network exceptions and are not restricted to a particular process.
+
+Protection does not persist across reboot. Other privileged tools can disable
+PF or replace its rules; traffic can escape before the panel detects the
+change. The status reports the result of the last check, not a continuous
+guarantee. If status is **degraded** or unavailable, do not rely on the kill
+switch; use **Disable / recover** or inspect PF directly. An interface or
+handshake alone does not prove working routes, DNS, or connectivity.
+
+The kill switch does not reconfigure Unbound or the DNS Cache panel. DNS
+requests to the local resolver continue to use loopback; external resolver
+traffic must follow an allowed route and can fail while the tunnel is down.
 
 ## Backend and tests
 
 ```sh
 sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-backend.sh snapshot
+sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-killswitch.sh snapshot
+sh scripts/test-pf-killswitch-profile.sh
+sh scripts/test-wireguard-killswitch.sh
 sh scripts/test-wireguard-backend.sh
 sh scripts/check-qml.sh
 ```
