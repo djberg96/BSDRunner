@@ -282,10 +282,10 @@ tunnels. Open **WireGuard VPN** from Settings or Apps, or run:
 sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard.sh
 ```
 
-The panel shows interface state, handshake age, traffic, profile routes, and
-DNS settings. It also offers an optional session-only PF kill switch. See
-[WireGuard](docs/wireguard.md) for its limits, profile requirements, DNS
-behavior, and testing.
+The panel shows interface state, handshake age, traffic, profile routes, DNS
+settings, and the external IP observed by ipify. It also offers an optional
+session-only PF kill switch. See [WireGuard](docs/wireguard.md) for its limits,
+profile requirements, DNS behavior, and testing.
 
 ## Wayland Login
 

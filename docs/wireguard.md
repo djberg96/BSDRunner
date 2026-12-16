@@ -13,6 +13,23 @@ interfaces it shows the peer endpoint, last handshake, and transfer counters.
 An interface can be up without a working handshake; a quiet tunnel can also have
 an old handshake. Neither state alone proves that traffic is protected.
 
+The external IP display makes an HTTPS request to [ipify](https://www.ipify.org/)
+when the panel opens, about once a minute while it remains open, and after VPN
+connection changes. The service sees the source address of that request. The
+result represents whichever IP family the request used; browser proxies, the
+other IP family, and other applications can use different paths. A successful
+result does not prove that all traffic is protected. If a check fails, the
+panel shows it as unavailable instead of retaining an old address.
+
+The panel also shows the external IP returned by [ipify](https://www.ipify.org/).
+While the panel is open, it checks automatically about once a minute and after
+VPN connection changes; the service sees the source address of each request.
+The result uses whichever IP family the request reaches, and may differ from
+traffic using another IP family, a browser proxy, or another network path. A
+successful check does not establish that all traffic is protected. If the
+check fails, the panel shows it as unavailable rather than retaining an old
+address.
+
 Import selects a `.conf` file and a 1–15 character interface name. BSDRunner
 copies it into the profile directory with root ownership and mode 600. It does
 not delete or change permissions on the original: protect or remove that file
@@ -68,9 +85,13 @@ traffic must follow an allowed route and can fail while the tunnel is down.
 ```sh
 sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-backend.sh snapshot
 sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-killswitch.sh snapshot
+sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-ip.sh
+sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-ip.sh
 sh scripts/test-pf-killswitch-profile.sh
 sh scripts/test-wireguard-killswitch.sh
 sh scripts/test-wireguard-backend.sh
+sh scripts/test-wireguard-ip.sh
+sh scripts/test-wireguard-ip.sh
 sh scripts/check-qml.sh
 ```
 

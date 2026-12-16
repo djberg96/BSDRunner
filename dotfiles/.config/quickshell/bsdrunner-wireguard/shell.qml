@@ -11,6 +11,7 @@ ShellRoot {
     readonly property string backend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-backend.sh"
     readonly property string killBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-killswitch.sh"
     readonly property string dnsBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-dns.sh"
+    readonly property string ipBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-ip.sh"
     property var profiles: []
     property string selectedName: ""
     property string interfaces: ""
@@ -36,8 +37,22 @@ ShellRoot {
     property bool killExited: false
     property int killExitCode: 0
     property bool killRefreshPending: false
+    property string externalIp: "Checking…"
+    property string externalFamily: ""
+    property string externalOutput: ""
+    property bool externalExited: false
+    property bool externalStdoutDone: false
+    property bool externalStderrDone: false
+    property int externalExitCode: 0
+    property int externalGeneration: 0
+    property int externalRequestGeneration: 0
+    property bool externalRefreshPending: false
+    property bool profilesLoaded: false
     property bool busy: false
     property bool loading: false
+    property string queuedAction: ""
+    property string queuedName: ""
+    property string queuedPath: ""
     property string currentAction: ""
     property string actionName: ""
     property string importPath: ""
@@ -172,13 +187,23 @@ ShellRoot {
         }
     }
     function start(action, name, path) {
-        if (busy || loading) return
+        if (busy) return
+        if (loading) {
+            if (action !== "snapshot") {
+                queuedAction = action; queuedName = name || ""; queuedPath = path || ""
+                busy = true; statusTimer.stop(); statusTone = "info"; statusMessage = "Starting " + action + "…"
+            }
+            return
+        }
         currentAction = action
         actionName = name || ""
         outputText = ""; errorText = ""; exitCode = 0
         exited = false; stdoutDone = false; stderrDone = false
         loading = action === "snapshot"
         busy = action !== "snapshot"
+        if (action === "connect" || action === "disconnect" || action === "restart" || action === "kill-enable" || action === "kill-disable") {
+            externalGeneration++; externalIp = "Waiting for connection change…"; externalFamily = ""; externalRefreshPending = true
+        }
         if (action === "kill-enable" || action === "kill-disable") { killState = "unknown"; killMessage = "Updating kill switch…" }
         if (busy) { statusTimer.stop(); statusTone = "info"; statusMessage = "Running " + action + "…" }
         if (action === "kill-enable" || action === "kill-disable")
@@ -197,11 +222,16 @@ ShellRoot {
             statusTone = "error"
             statusMessage = payload && payload.message ? payload.message : (errorText.trim() || "Unable to complete WireGuard action.")
             if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
+            if (externalRefreshPending && action !== "snapshot") refreshExternalIp()
+            runQueuedAction()
             return
         }
         if (action === "snapshot") {
+            var interfacesChanged = profilesLoaded && interfaces !== (payload.interfaces || "")
             profiles = payload.profiles || []
             interfaces = payload.interfaces || ""
+            profilesLoaded = true
+            if (interfacesChanged) { externalGeneration++; externalIp = "Checking…"; externalFamily = ""; refreshExternalIp() }
             resolvers = payload.resolvers || ""
             if (!findProfile(selectedName)) selectedName = profiles.length ? profiles[0].name : ""
             if (!payload.wg || !payload.wg_quick) {
@@ -214,6 +244,7 @@ ShellRoot {
             statusTone = "success"; statusMessage = payload.message || "Action completed."
             statusTimer.restart()
             if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
+            if (externalRefreshPending) refreshExternalIp()
             dnsInfo = null
             dnsStatus = "Refreshing DNS status…"
             dnsTone = "info"
@@ -221,9 +252,16 @@ ShellRoot {
             else startDns("summary")
             start("snapshot", "", "")
         }
+        runQueuedAction()
+    }
+    function runQueuedAction() {
+        if (!queuedAction) return
+        var action = queuedAction, name = queuedName, path = queuedPath
+        queuedAction = ""; queuedName = ""; queuedPath = ""
+        start(action, name, path)
     }
     function ask(action) {
-        if ((!selected && action !== "kill-disable") || busy || loading) return
+        if ((!selected && action !== "kill-disable") || busy) return
         pendingAction = action; pendingName = selected ? selected.name : ""; confirmOpen = true
     }
     function confirmText() {
@@ -249,10 +287,30 @@ ShellRoot {
         } else { killState = payload.state || "unknown"; killMessage = payload.message || "Kill-switch status unavailable." }
         if (killRefreshPending) { killRefreshPending = false; refreshKillSwitch() }
     }
-    Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch() }
+    function refreshExternalIp() {
+        if (busy || externalIpProcess.running) { externalRefreshPending = true; return }
+        externalRefreshPending = false
+        externalRequestGeneration = externalGeneration
+        externalOutput = ""; externalExited = false; externalStdoutDone = false; externalStderrDone = false; externalExitCode = 0
+        externalIpProcess.command = ["sh", ipBackend]
+        externalIpProcess.running = true
+    }
+    function finishExternalIp() {
+        if (!externalExited || !externalStdoutDone || !externalStderrDone) return
+        if (externalRequestGeneration === externalGeneration && !busy) {
+            var payload = null
+            try { payload = JSON.parse(externalOutput) } catch (e) {}
+            if (externalExitCode === 0 && payload && payload.ok && payload.address) {
+                externalIp = payload.address; externalFamily = payload.family || ""
+            } else { externalIp = "Unavailable"; externalFamily = "" }
+        }
+        if (externalRefreshPending && !busy) { externalRefreshPending = false; Qt.callLater(root.refreshExternalIp) }
+    }
+    Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch(); refreshExternalIp() }
     Timer { id: statusTimer; interval: 8000; repeat: false; onTriggered: { if (root.statusTone === "success") { root.statusTone = "info"; root.statusMessage = "" } } }
     Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: { root.start("snapshot", "", ""); root.refreshKillSwitch() } }
     Timer { interval: 15000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.startDns("summary") }
+    Timer { interval: 60000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.refreshExternalIp() }
     Process {
         id: process
         stdout: StdioCollector { onStreamFinished: { root.outputText = this.text; root.stdoutDone = true; root.finish() } }
@@ -269,6 +327,12 @@ ShellRoot {
         id: killProcess
         stdout: StdioCollector { onStreamFinished: { root.killOutput = this.text; root.killOutputDone = true; root.finishKillSwitch() } }
         onExited: function(code) { root.killExitCode = code; root.killExited = true; root.finishKillSwitch() }
+    }
+    Process {
+        id: externalIpProcess
+        stdout: StdioCollector { onStreamFinished: { root.externalOutput = this.text; root.externalStdoutDone = true; root.finishExternalIp() } }
+        stderr: StdioCollector { onStreamFinished: { root.externalStderrDone = true; root.finishExternalIp() } }
+        onExited: function(code) { root.externalExitCode = code; root.externalExited = true; root.finishExternalIp() }
     }
     Connections { target: Quickshell; function onLastWindowClosed() { Qt.quit() } }
     FileDialog {
@@ -311,14 +375,14 @@ ShellRoot {
                         Text { text: "WIREGUARD VPN"; color: root.palette.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 2 }
                         Text { text: "VPN Connections"; color: root.palette.primaryText; font.pixelSize: 25; font.bold: true }
                     }
-                    Button { label: "Import profile"; enabledAction: !root.busy && !root.loading; onClicked: { root.importPath = ""; root.importName = ""; root.importOpen = true } }
+                    Button { label: "Import profile"; enabledAction: !root.busy; onClicked: { root.importPath = ""; root.importName = ""; root.importOpen = true } }
                 }
                 Rectangle {
                     width: parent.width; height: 52; radius: 10; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.warning
                     Row {
                         anchors.fill: parent; anchors.margins: 7; spacing: 10
                         Text { width: parent.width - 140; height: parent.height; text: root.killMessage + " Protection does not persist across reboot."; color: root.palette.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; verticalAlignment: Text.AlignVCenter }
-                        Button { width: 130; height: 36; label: root.killState === "off" ? "Arm kill switch" : "Disable / recover"; tone: root.palette.warning; enabledAction: root.killState !== "unknown" && !root.busy && !root.loading && (root.killState !== "off" || (!!root.selected && root.selected.safe)); onClicked: root.ask(root.killState === "off" ? "kill-enable" : "kill-disable") }
+                        Button { width: 130; height: 36; label: root.killState === "off" ? "Arm kill switch" : "Disable / recover"; tone: root.palette.warning; enabledAction: root.killState !== "unknown" && !root.busy && (root.killState !== "off" || (!!root.selected && root.selected.safe)); onClicked: root.ask(root.killState === "off" ? "kill-enable" : "kill-disable") }
                     }
                 }
                 Row {
@@ -351,7 +415,24 @@ ShellRoot {
                         width: parent.width - 254; height: parent.height; radius: 12; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.frameBorder
                         Column {
                             anchors.fill: parent; anchors.margins: 18; spacing: 11
-                            Text { text: root.selected ? root.selected.name : "No profile selected"; color: root.palette.primaryText; font.pixelSize: 22; font.bold: true }
+                            Row {
+                                width: parent.width; height: 28; spacing: 8; z: 2
+                                Text { width: 170; anchors.verticalCenter: parent.verticalCenter; text: root.selected ? root.selected.name : "No profile selected"; color: root.palette.primaryText; font.pixelSize: 22; font.bold: true; elide: Text.ElideRight }
+                                Text { width: parent.width - 170 - 18 - 16; anchors.verticalCenter: parent.verticalCenter; text: "External " + (root.externalFamily ? root.externalFamily : "IP") + ": " + root.externalIp; color: root.palette.secondaryText; font.pixelSize: 12; elide: Text.ElideRight }
+                                Rectangle {
+                                    id: ipHelp
+                                    anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; radius: 9
+                                    color: root.palette.cardBackground; border.width: 1; border.color: root.palette.mutedText
+                                    Text { anchors.centerIn: parent; text: "i"; color: root.palette.secondaryText; font.pixelSize: 11; font.bold: true }
+                                    MouseArea { id: ipHelpMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.WhatsThisCursor }
+                                    Rectangle {
+                                        visible: ipHelpMouse.containsMouse; z: 2; x: -width + ipHelp.width; y: ipHelp.height + 5
+                                        width: 380; height: ipHelpText.implicitHeight + 20; radius: 8
+                                        color: root.palette.cardBackground; border.width: 1; border.color: root.palette.frameBorder
+                                        Text { id: ipHelpText; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10; text: "Queries ipify.org every minute while this panel is open. The service sees the address used for the request. This checks one IP family and does not verify browser or other traffic."; color: root.palette.primaryText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                    }
+                                }
+                            }
                             Text { width: parent.width; text: !root.selected ? "Import a profile to get started." : !root.selected.safe ? "This profile is insecure or contains unsupported fields. It cannot be connected here." : root.selected.active ? "Interface up — check the handshake and traffic below." : "Disconnected"; color: root.selected && root.selected.active ? root.palette.success : root.palette.secondaryText; wrapMode: Text.WordWrap; font.pixelSize: 12 }
                             Rectangle { width: parent.width; height: 1; color: root.palette.frameBorder; opacity: 0.6 }
                             Grid {
@@ -375,10 +456,10 @@ ShellRoot {
                             Item { width: 1; height: 5 }
                             Row {
                                 spacing: 8
-                                Button { label: "Connect"; enabledAction: !!root.selected && root.selected.safe && !root.selected.active && !root.busy && !root.loading; onClicked: root.ask("connect") }
-                                Button { label: "Disconnect"; tone: root.palette.warning; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy && !root.loading; onClicked: root.ask("disconnect") }
-                                Button { label: "Restart"; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy && !root.loading; onClicked: root.ask("restart") }
-                                Button { label: "Refresh"; enabledAction: !root.busy && !root.loading; onClicked: root.start("snapshot", "", "") }
+                                Button { label: "Connect"; enabledAction: !!root.selected && root.selected.safe && !root.selected.active && !root.busy; onClicked: root.ask("connect") }
+                                Button { label: "Disconnect"; tone: root.palette.warning; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy; onClicked: root.ask("disconnect") }
+                                Button { label: "Restart"; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy; onClicked: root.ask("restart") }
+                                Button { label: "Refresh"; enabledAction: !root.busy; onClicked: { root.start("snapshot", "", ""); root.refreshExternalIp() } }
                             }
                         }
                     }
