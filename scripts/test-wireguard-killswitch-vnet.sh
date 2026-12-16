@@ -66,7 +66,7 @@ PublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
 AllowedIPs = 0.0.0.0/0
 Endpoint = 203.0.113.9:51820
 EOF
-injail sh -c 'printf "%s\n" "allow_outbound=yes" "block_unsolicited=yes" "dns_leak_protection=no" "jail_nat=yes" "jail_interface=$2" "jail_ext_if=$3" > "$1"' sh "$stage/home/.config/bsdrunner/pf/profile.conf" "$test_loop" "$uplink"
+injail sh -c 'printf "%s\n" "allow_outbound=yes" "block_unsolicited=yes" "dns_leak_protection=no" "allow_ssh_lan=yes" "allow_ssh_tarpit=yes" "ssh_real_port=22245" "jail_nat=yes" "jail_interface=$2" "jail_ext_if=$3" > "$1"' sh "$stage/home/.config/bsdrunner/pf/profile.conf" "$test_loop" "$uplink"
 injail sh -c 'sh "$1" "$2" > /etc/pf.conf' sh "$stage/home/.config/bsdrunner/scripts/bsdrunner-pf-profile.sh" "$stage/home/.config/bsdrunner/pf/profile.conf"
 printf '%s\n' 'Loading the test jail baseline...'
 injail pfctl -f /etc/pf.conf

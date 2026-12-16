@@ -13,9 +13,11 @@ peer_if=''
 client_wg=''
 peer_wg=''
 client_route_added=no
+client_route6_added=no
 peer_created=no
 pf_touched=no
 listener=''
+listener6=''
 forward_listener=''
 work=$(mktemp -d "${TMPDIR:-/tmp}/bsdrunner-ks-traffic.XXXXXX")
 chmod 700 "$work"
@@ -33,13 +35,16 @@ cleanup() {
         fi
         injail pfctl -F states >/dev/null 2>&1 || printf 'WARNING: could not clear jail states\n' >&2
     fi
-    for child in "$listener" "$forward_listener"; do
+    for child in "$listener" "$listener6" "$forward_listener"; do
         [ -n "$child" ] || continue
         parent=$(ps -p "$child" -o ppid= 2>/dev/null | tr -d ' ')
         if [ "$parent" = "$$" ]; then mdo -- kill -TERM "$child" >/dev/null 2>&1 || :; fi
     done
     if [ "$client_route_added" = yes ]; then
         injail route -n delete -host 10.254.253.2 >/dev/null 2>&1 || printf 'WARNING: could not remove the test route\n' >&2
+    fi
+    if [ "$client_route6_added" = yes ]; then
+        injail route -n delete -inet6 -host fd42:726e:7475::2 >/dev/null 2>&1 || printf 'WARNING: could not remove the IPv6 test route\n' >&2
     fi
     [ -z "$client_wg" ] || injail ifconfig "$client_wg" destroy >/dev/null 2>&1 || printf 'WARNING: could not remove client WireGuard interface\n' >&2
     [ -z "$peer_wg" ] || inpeer ifconfig "$peer_wg" destroy >/dev/null 2>&1 || printf 'WARNING: could not remove peer WireGuard interface\n' >&2
@@ -98,11 +103,18 @@ peer_wg=$(inpeer ifconfig wg create)
 case "$peer_wg" in wg[0-9]*) ;; *) fail 'unexpected peer WireGuard interface name' ;; esac
 injail ifconfig "$client_wg" inet 10.254.253.1/32 up
 inpeer ifconfig "$peer_wg" inet 10.254.253.2/32 up
+injail ifconfig "$client_wg" inet6 -ifdisabled
+inpeer ifconfig "$peer_wg" inet6 -ifdisabled
+injail ifconfig "$client_wg" inet6 fd42:726e:7475::1/128 alias
+inpeer ifconfig "$peer_wg" inet6 fd42:726e:7475::2/128 alias
 injail route -n add -host 10.254.253.2 -interface "$client_wg" >/dev/null
 client_route_added=yes
 inpeer route -n add -host 10.254.253.1 -interface "$peer_wg" >/dev/null
-injail wg set "$client_wg" listen-port 51871 private-key "$client_key" peer "$(cat "$work/peer.pub")" endpoint 198.18.254.2:51872 allowed-ips 10.254.253.2/32
-inpeer wg set "$peer_wg" listen-port 51872 private-key "$peer_key" peer "$(cat "$work/client.pub")" endpoint 198.18.254.1:51871 allowed-ips 10.254.253.1/32
+injail route -n add -inet6 -host fd42:726e:7475::2 -interface "$client_wg" >/dev/null
+client_route6_added=yes
+inpeer route -n add -inet6 -host fd42:726e:7475::1 -interface "$peer_wg" >/dev/null
+injail wg set "$client_wg" listen-port 51871 private-key "$client_key" peer "$(cat "$work/peer.pub")" endpoint 198.18.254.2:51872 allowed-ips 10.254.253.2/32,fd42:726e:7475::2/128
+inpeer wg set "$peer_wg" listen-port 51872 private-key "$peer_key" peer "$(cat "$work/client.pub")" endpoint 198.18.254.1:51871 allowed-ips 10.254.253.1/32,fd42:726e:7475::1/128
 
 printf '%s\n' 'Loading the temporary kill-switch rules...'
 printf '%s\n' 'allow_outbound=yes' 'block_unsolicited=yes' 'dns_leak_protection=no' 'jail_nat=yes' 'jail_interface=lo0' "jail_ext_if=$client_if" > "$work/settings"
@@ -138,6 +150,11 @@ sleep 1
 printf '%s\n' 'Checking an actual WireGuard connection...'
 injail nc -z -w 4 10.254.253.2 45678 >/dev/null 2>&1 || fail 'TCP traffic could not pass through the isolated WireGuard tunnel'
 injail wg show "$client_wg" latest-handshakes | awk '$2 ~ /^[0-9]+$/ && $2 > 0 {ok=1} END {exit !ok}' || fail 'no WireGuard handshake was recorded'
+printf '%s\n' 'Checking IPv6 through the WireGuard tunnel...'
+mdo -- jexec "$peer" timeout 20 nc -6 -l 45679 </dev/null >/dev/null 2>&1 &
+listener6=$!
+sleep 1
+injail nc -6 -z -w 4 fd42:726e:7475::2 45679 >/dev/null 2>&1 || fail 'IPv6 traffic could not pass through the isolated WireGuard tunnel'
 
 printf '%s\n' 'Checking direct IPv4 and IPv6 traffic is blocked...'
 before=$(injail pfctl -s labels | awk '$1=="bsdrunner_killswitch_block" {print $3; exit}')
@@ -147,4 +164,4 @@ middle=$(injail pfctl -s labels | awk '$1=="bsdrunner_killswitch_block" {print $
 printf x | injail nc -6 -u -w 1 fd42:726e:6567::2 9 >/dev/null 2>&1 || :
 after=$(injail pfctl -s labels | awk '$1=="bsdrunner_killswitch_block" {print $3; exit}')
 [ "${after:-0}" -gt "${middle:-0}" ] || fail 'direct IPv6 probe did not hit the block; check IPv6 readiness'
-printf 'PASS: WireGuard tunnel traffic succeeded; direct IPv4, IPv6, and the test port forward were blocked.\n'
+printf 'PASS: IPv4 and IPv6 WireGuard tunnel traffic succeeded; direct IPv4, IPv6, and the test port forward were blocked.\n'

@@ -42,8 +42,7 @@ printf '%s\n' 'Enabling PF inside the test jail...'
 in_jail pfctl -e >/dev/null
 printf '%s\n' 'Checking loaded rules...'
 rules=$(in_jail pfctl -sr)
-if printf '%s\n' "$rules" | grep '^pass ' | grep -v 'keep state (if-bound' >/dev/null; then
-    printf '%s\n' "$rules" | grep '^pass ' | grep -v 'keep state (if-bound' >&2
+if ! printf '%s\n' "$rules" | awk '/^pass / && $0 !~ /keep state \([^)]*if-bound([, )])/ { print; bad=1 } END { exit bad ? 1 : 0 }'; then
     fail 'a loaded pass rule does not show interface-bound state'
 fi
 if printf '%s\n' "$rules" | grep '^anchor ' >/dev/null; then fail 'a dynamic filter anchor is still active'; fi

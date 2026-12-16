@@ -29,6 +29,7 @@ block drop out quick on ! proton all label "bsdrunner_killswitch_block"
 pass in quick on ! proton inet proto udp from 203.0.113.9 port = 51820 to any label "bsdrunner_killswitch_peer_in" keep state (if-bound)
 block drop in quick on ! proton all label "bsdrunner_killswitch_block_in"
 block return all
+pass in quick inet proto tcp from 10.0.0.0/8 to any port = 22245 flags S/SA keep state (source-track rule, max-src-conn 50, if-bound, src.track 86400)
 RULES
         [ ! -f "$BSDRUNNER_KS_FIXTURE_DIR/changed" ] || printf 'pass out all keep state\n'
         ;;

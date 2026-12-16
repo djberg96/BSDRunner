@@ -43,7 +43,10 @@ verify_live() {
       /label "bsdrunner_killswitch_block_in"/ {inbound=NR}
       END {if (!out || !peer || !inbound || out >= peer || peer >= inbound) exit 1}
     ' || return 1
-    if printf '%s\n' "$rules" | grep '^pass ' | grep -v 'keep state (if-bound' >/dev/null; then return 1; fi
+    if ! printf '%s\n' "$rules" | awk '
+      /^pass / && $0 !~ /keep state \([^)]*if-bound([, )])/ {bad=1}
+      END {exit bad ? 1 : 0}
+    '; then return 1; fi
     if printf '%s\n' "$rules" | grep -q '^anchor '; then return 1; fi
     if printf '%s\n' "$nat" | grep -Eq '^rdr pass |^rdr-anchor '; then return 1; fi
     interface_info=$(pfctl -v -s Interfaces 2>/dev/null) || return 1
