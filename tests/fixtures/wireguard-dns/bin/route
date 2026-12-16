@@ -1,0 +1,6 @@
+#!/bin/sh
+case "${4:-}" in
+    1.1.1.1|8.8.8.8|2001:db8::53) printf ' interface: proton\n' ;;
+    192.0.2.53) printf ' interface: wlan0\n' ;;
+    *) exit 1 ;;
+esac

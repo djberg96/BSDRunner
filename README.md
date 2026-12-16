@@ -56,6 +56,7 @@ for the ThinkPad where appropriate.
 - `docs/dns.md`
 - `docs/zfs.md`
 - `docs/jails.md`
+- `docs/wireguard.md`
 - `docs/privacy-isolation-roadmap.md` (historical planning; parts of the jail plan have since changed)
 
 ## Quick Start
@@ -234,7 +235,7 @@ Qt and Dolphin theme assets require manual setup; see [Themes](docs/themes.md).
 
 Open BSDRunner Settings with `Super+I`, the Waybar gear, or the Apps menu.
 The hub provides access to system information, appearance, shortcuts, network,
-power and locking, firewall, DNS, software, ZFS, jails, date and time, and battery
+WireGuard VPN, power and locking, firewall, DNS, software, ZFS, jails, date and time, and battery
 settings. Some entries open separate panels. See [Settings](docs/settings.md)
 for the available controls and hardware-specific options.
 
@@ -271,6 +272,20 @@ sh ~/.config/bsdrunner/scripts/bsdrunner-dns.sh
 ```
 
 The GUI starts in read-only status mode until you choose an action. See `docs/dns.md` for backend commands and manual acceptance checks.
+
+## WireGuard VPN
+
+BSDRunner includes a WireGuard client panel for importing profiles and managing
+tunnels. Open **WireGuard VPN** from Settings or Apps, or run:
+
+```sh
+sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard.sh
+```
+
+The panel shows interface state, handshake age, traffic, profile routes, and
+DNS settings. It also offers an optional session-only PF kill switch. See
+[WireGuard](docs/wireguard.md) for its limits, profile requirements, DNS
+behavior, and testing.
 
 ## Wayland Login
 
@@ -322,10 +337,9 @@ This starter is targeted at:
 
 The repo includes Waybar, themed `swww` wallpapers, an optional greetd login,
 and configurable automatic session locking. Automatic suspend and display
-power-off remain separate follow-up work. WireGuard profile management remains
-a proposal rather than a shipped BSDRunner tool; the
-[privacy roadmap](docs/privacy-isolation-roadmap.md) describes those ideas but
-also contains older jail-planning details.
+power-off remain separate follow-up work. The
+[privacy roadmap](docs/privacy-isolation-roadmap.md) contains older planning
+details; the individual feature documents describe the current implementation.
 
 ## Animated Wallpaper
 

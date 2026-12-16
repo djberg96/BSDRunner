@@ -1,0 +1,7 @@
+#!/bin/sh
+case "${BSDRUNNER_VPN_DNS_TEST_LOOKUP:-ok}" in
+    ok) printf ';; ->>HEADER<<- opcode: QUERY, rcode: NOERROR, id: 1\n;; flags: qr ; QUERY: 1, ANSWER: 1, AUTHORITY: 0\n' ;;
+    nxdomain) printf ';; ->>HEADER<<- opcode: QUERY, rcode: NXDOMAIN, id: 1\n;; flags: qr ; QUERY: 1, ANSWER: 0, AUTHORITY: 0\n' ;;
+    empty) printf ';; ->>HEADER<<- opcode: QUERY, rcode: NOERROR, id: 1\n;; flags: qr ; QUERY: 1, ANSWER: 0, AUTHORITY: 0\n' ;;
+    *) exit 1 ;;
+esac

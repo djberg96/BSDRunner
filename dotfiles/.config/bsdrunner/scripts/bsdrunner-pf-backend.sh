@@ -12,6 +12,10 @@ applied_state_file="$profile_dir/applied-profile.conf"
 jail_policy_file="$profile_dir/jail-policies.conf"
 jail_forward_file="$profile_dir/jail-port-forwards.conf"
 managed_marker="bsdrunner_pf_profile_version=1"
+killswitch_marker=/var/run/bsdrunner-killswitch
+if [ -n "${BSDRUNNER_PF_TEST_LOG:-}" ]; then
+    killswitch_marker="${BSDRUNNER_PF_TEST_KILLSWITCH_MARKER:-$killswitch_marker}"
+fi
 
 allow_outbound="yes"
 block_unsolicited="yes"
@@ -1609,6 +1613,22 @@ $blackship_output"
         exit 1
     fi
 }
+
+# Coordinate managed firewall changes with the VPN session policy. The lock is
+# shared with the kill-switch controller; the marker is created before loading
+# restricted rules and kept until recovery has finished.
+case "$action" in
+    apply|adopt|enable|disable|reload|sync-tarpit-boot|jail-network|blackship-network|jail-policy|jail-forward-add|jail-forward-remove|jail-cleanup|set)
+        if [ "${BSDRUNNER_PF_LOCK_HELD:-}" != 1 ]; then
+            mkdir -p "$profile_dir"
+            exec lockf -k -t 15 "$profile_dir/firewall.lock" env BSDRUNNER_PF_LOCK_HELD=1 sh "$0" "$@"
+        fi
+        if [ -f "$killswitch_marker/session" ]; then
+            emit_error 'Disable or recover the WireGuard kill switch before changing the firewall profile.'
+            exit 1
+        fi
+        ;;
+esac
 
 case "$action" in
     snapshot)

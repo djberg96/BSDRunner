@@ -18,7 +18,7 @@ for required in "$launcher" "$shell_qml" "$desktop_entry"; do
 done
 printf 'ok - settings hub components are present\n'
 
-for action in appearance shortcuts systeminfo network power firewall dns software zfs jails time battery; do
+for action in appearance shortcuts systeminfo network wireguard power firewall dns software zfs jails time battery; do
     grep -Eq "(case|action ===) \"$action\"" "$shell_qml" || fail "settings hub is missing the $action route"
 done
 printf 'ok - settings hub routes every category\n'

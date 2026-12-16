@@ -22,6 +22,7 @@ implement the freedesktop application menu also list **BSDRunner Settings**.
 - Appearance
 - Keyboard Shortcuts
 - Network
+- WireGuard VPN
 - Power & Lock
 - Firewall
 - Encrypted DNS
