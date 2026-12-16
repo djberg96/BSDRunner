@@ -37,7 +37,7 @@ ShellRoot {
     property bool killExited: false
     property int killExitCode: 0
     property bool killRefreshPending: false
-    property string externalIp: "Checking…"
+    property string externalIp: "Not checked"
     property string externalFamily: ""
     property string externalOutput: ""
     property bool externalExited: false
@@ -46,7 +46,6 @@ ShellRoot {
     property int externalExitCode: 0
     property int externalGeneration: 0
     property int externalRequestGeneration: 0
-    property bool externalRefreshPending: false
     property bool profilesLoaded: false
     property bool busy: false
     property bool loading: false
@@ -202,7 +201,7 @@ ShellRoot {
         loading = action === "snapshot"
         busy = action !== "snapshot"
         if (action === "connect" || action === "disconnect" || action === "restart" || action === "kill-enable" || action === "kill-disable") {
-            externalGeneration++; externalIp = "Waiting for connection change…"; externalFamily = ""; externalRefreshPending = true
+            invalidateExternalIp()
         }
         if (action === "kill-enable" || action === "kill-disable") { killState = "unknown"; killMessage = "Updating kill switch…" }
         if (busy) { statusTimer.stop(); statusTone = "info"; statusMessage = "Running " + action + "…" }
@@ -222,7 +221,6 @@ ShellRoot {
             statusTone = "error"
             statusMessage = payload && payload.message ? payload.message : (errorText.trim() || "Unable to complete WireGuard action.")
             if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
-            if (externalRefreshPending && action !== "snapshot") refreshExternalIp()
             runQueuedAction()
             return
         }
@@ -231,7 +229,7 @@ ShellRoot {
             profiles = payload.profiles || []
             interfaces = payload.interfaces || ""
             profilesLoaded = true
-            if (interfacesChanged) { externalGeneration++; externalIp = "Checking…"; externalFamily = ""; refreshExternalIp() }
+            if (interfacesChanged) invalidateExternalIp()
             resolvers = payload.resolvers || ""
             if (!findProfile(selectedName)) selectedName = profiles.length ? profiles[0].name : ""
             if (!payload.wg || !payload.wg_quick) {
@@ -244,7 +242,6 @@ ShellRoot {
             statusTone = "success"; statusMessage = payload.message || "Action completed."
             statusTimer.restart()
             if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
-            if (externalRefreshPending) refreshExternalIp()
             dnsInfo = null
             dnsStatus = "Refreshing DNS status…"
             dnsTone = "info"
@@ -287,9 +284,12 @@ ShellRoot {
         } else { killState = payload.state || "unknown"; killMessage = payload.message || "Kill-switch status unavailable." }
         if (killRefreshPending) { killRefreshPending = false; refreshKillSwitch() }
     }
+    function invalidateExternalIp() {
+        externalGeneration++; externalIp = "Not checked"; externalFamily = ""
+    }
     function refreshExternalIp() {
-        if (busy || externalIpProcess.running) { externalRefreshPending = true; return }
-        externalRefreshPending = false
+        if (busy || externalIpProcess.running) return
+        externalIp = "Checking…"; externalFamily = ""
         externalRequestGeneration = externalGeneration
         externalOutput = ""; externalExited = false; externalStdoutDone = false; externalStderrDone = false; externalExitCode = 0
         externalIpProcess.command = ["sh", ipBackend]
@@ -304,13 +304,11 @@ ShellRoot {
                 externalIp = payload.address; externalFamily = payload.family || ""
             } else { externalIp = "Unavailable"; externalFamily = "" }
         }
-        if (externalRefreshPending && !busy) { externalRefreshPending = false; Qt.callLater(root.refreshExternalIp) }
     }
-    Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch(); refreshExternalIp() }
+    Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch() }
     Timer { id: statusTimer; interval: 8000; repeat: false; onTriggered: { if (root.statusTone === "success") { root.statusTone = "info"; root.statusMessage = "" } } }
     Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: { root.start("snapshot", "", ""); root.refreshKillSwitch() } }
     Timer { interval: 15000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.startDns("summary") }
-    Timer { interval: 60000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.refreshExternalIp() }
     Process {
         id: process
         stdout: StdioCollector { onStreamFinished: { root.outputText = this.text; root.stdoutDone = true; root.finish() } }
@@ -429,7 +427,7 @@ ShellRoot {
                                         visible: ipHelpMouse.containsMouse; z: 2; x: -width + ipHelp.width; y: ipHelp.height + 5
                                         width: 380; height: ipHelpText.implicitHeight + 20; radius: 8
                                         color: root.palette.cardBackground; border.width: 1; border.color: root.palette.frameBorder
-                                        Text { id: ipHelpText; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10; text: "Queries ipify.org every minute while this panel is open. The service sees the address used for the request. This checks one IP family and does not verify browser or other traffic."; color: root.palette.primaryText; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                        Text { id: ipHelpText; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10; text: "Check IP queries ipify.org, which sees the address used for the request. This checks one IP family and does not verify browser or other traffic."; color: root.palette.primaryText; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                     }
                                 }
                             }
@@ -455,11 +453,12 @@ ShellRoot {
                             }
                             Item { width: 1; height: 5 }
                             Row {
-                                spacing: 8
-                                Button { label: "Connect"; enabledAction: !!root.selected && root.selected.safe && !root.selected.active && !root.busy; onClicked: root.ask("connect") }
-                                Button { label: "Disconnect"; tone: root.palette.warning; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy; onClicked: root.ask("disconnect") }
-                                Button { label: "Restart"; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy; onClicked: root.ask("restart") }
-                                Button { label: "Refresh"; enabledAction: !root.busy; onClicked: { root.start("snapshot", "", ""); root.refreshExternalIp() } }
+                                width: parent.width; spacing: 8
+                                Button { width: (parent.width - 32) / 5; label: "Connect"; enabledAction: !!root.selected && root.selected.safe && !root.selected.active && !root.busy; onClicked: root.ask("connect") }
+                                Button { width: (parent.width - 32) / 5; label: "Disconnect"; tone: root.palette.warning; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy; onClicked: root.ask("disconnect") }
+                                Button { width: (parent.width - 32) / 5; label: "Restart"; enabledAction: !!root.selected && root.selected.safe && root.selected.active && !root.busy; onClicked: root.ask("restart") }
+                                Button { width: (parent.width - 32) / 5; label: "Refresh"; enabledAction: !root.busy; onClicked: root.start("snapshot", "", "") }
+                                Button { width: (parent.width - 32) / 5; label: "Check IP"; enabledAction: !root.busy && !externalIpProcess.running; onClicked: root.refreshExternalIp() }
                             }
                         }
                     }
