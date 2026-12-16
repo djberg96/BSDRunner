@@ -171,13 +171,29 @@ root_action() {
     case "$verb" in connect) msg="Interface started. A handshake is still needed to confirm communication." ;; disconnect) msg="Disconnected $name. Check kill-switch status before relying on network protection." ;; restart) msg="Restarted $name. A handshake is still needed to confirm communication." ;; esac
     result true "$msg"
 }
+root_switch() {
+    privileged || fail 'Privilege is required to change a VPN connection.'
+    new_name="${1:-}"; old_name="${2:-}"
+    secure_profile "$new_name" && secure_profile "$old_name" || fail 'A profile is missing, insecure, or unsupported. Nothing was disconnected.'
+    [ "$new_name" != "$old_name" ] || fail 'The selected profile is already active.'
+    kill_session=/var/run/bsdrunner-killswitch/session
+    if [ "${BSDRUNNER_WG_TEST_MODE:-}" = 1 ] && [ "$(id -u)" != 0 ]; then kill_session="${BSDRUNNER_WG_TEST_DIR:?}/../killswitch-session"; fi
+    [ ! -e "$kill_session" ] && [ ! -L "$kill_session" ] || fail 'Disarm or recover the kill switch before switching profiles.'
+    interfaces="$(wg show interfaces 2>/dev/null)" || fail 'Unable to read WireGuard interfaces.'
+    [ "$interfaces" = "$old_name" ] || fail 'The active WireGuard interface changed. Refresh and try again.'
+    log_dir="$(mktemp -d "${TMPDIR:-/tmp}/bsdrunner-wg-switch.XXXXXXXX")" || fail 'Unable to start profile switch.'
+    trap 'rm -rf "$log_dir"' EXIT HUP INT TERM
+    wg-quick down "$profile_dir/$old_name.conf" >"$log_dir/output" 2>&1 || fail "Could not disconnect $old_name. The new profile was not started."
+    wg-quick up "$profile_dir/$new_name.conf" >"$log_dir/output" 2>&1 || fail "Disconnected $old_name, but could not connect $new_name. The VPN may be disconnected; check routes and DNS."
+    result true "Switched from $old_name to $new_name. A handshake is still needed to confirm communication."
+}
 action="${1:-snapshot}"; shift || true
 case "$action" in
-    snapshot|import|connect|disconnect|restart)
+    snapshot|import|connect|disconnect|restart|switch)
         command -v jq >/dev/null 2>&1 || { printf '{"ok":false,"message":"jq is required."}\n'; exit 1; }
         command -v mdo >/dev/null 2>&1 || fail 'mdo is required for protected profile and interface access.'
         case "$action" in
-            connect|disconnect|restart)
+            connect|disconnect|restart|switch)
                 lock_dir="${HOME}/.config/bsdrunner/pf"
                 if [ "${BSDRUNNER_WG_TEST_MODE:-}" = 1 ] && [ "$(id -u)" != 0 ]; then lock_dir="${BSDRUNNER_WG_TEST_DIR:?}/.."; fi
                 mkdir -p "$lock_dir"
@@ -189,6 +205,7 @@ case "$action" in
     _snapshot) snapshot ;;
     _killswitch-params) root_killswitch_params "${1:-}" ;;
     _import) root_import "${1:-}" "${2:-}" ;;
+    _switch) root_switch "${1:-}" "${2:-}" ;;
     _connect|_disconnect|_restart) root_action "${action#_}" "${1:-}" ;;
     *) fail 'Unknown WireGuard action.' ;;
 esac

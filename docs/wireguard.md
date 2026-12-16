@@ -13,6 +13,11 @@ interfaces it shows the peer endpoint, last handshake, and transfer counters.
 An interface can be up without a working handshake; a quiet tunnel can also have
 an old handshake. Neither state alone proves that traffic is protected.
 
+Connecting a different profile prompts to switch: BSDRunner disconnects the
+current profile, then connects the new one. Traffic can use the normal network
+between those steps or if the new connection fails. A kill switch must be
+disarmed or recovered before switching, then armed again for the new profile.
+
 **Check IP** makes separate IPv4 and IPv6 HTTPS requests to
 [ipify](https://www.ipify.org/) and shows the addresses it returns. The service
 sees the source address of each request. An unavailable result can have several

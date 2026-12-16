@@ -61,6 +61,7 @@ ShellRoot {
     property bool confirmOpen: false
     property string pendingAction: ""
     property string pendingName: ""
+    property string pendingFrom: ""
     property string outputText: ""
     property string errorText: ""
     property int exitCode: 0
@@ -201,7 +202,7 @@ ShellRoot {
         exited = false; stdoutDone = false; stderrDone = false
         loading = action === "snapshot"
         busy = action !== "snapshot"
-        if (action === "connect" || action === "disconnect" || action === "restart" || action === "kill-enable" || action === "kill-disable") {
+        if (action === "connect" || action === "disconnect" || action === "restart" || action === "switch" || action === "kill-enable" || action === "kill-disable") {
             invalidateExternalIp()
         }
         if (action === "kill-enable" || action === "kill-disable") { killState = "unknown"; killMessage = "Updating kill switch…" }
@@ -209,7 +210,7 @@ ShellRoot {
         if (action === "kill-enable" || action === "kill-disable")
             process.command = ["sh", killBackend, action === "kill-enable" ? "enable" : "disable", name || ""]
         else
-            process.command = action === "import" ? ["sh", backend, action, path, name] : ["sh", backend, action, name || ""]
+            process.command = action === "import" ? ["sh", backend, action, path, name] : action === "switch" ? ["sh", backend, action, name, path] : ["sh", backend, action, name || ""]
         process.running = true
     }
     function finish() {
@@ -222,6 +223,7 @@ ShellRoot {
             statusTone = "error"
             statusMessage = payload && payload.message ? payload.message : (errorText.trim() || "Unable to complete WireGuard action.")
             if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
+            if (action === "switch") start("snapshot", "", "")
             runQueuedAction()
             return
         }
@@ -260,11 +262,17 @@ ShellRoot {
     }
     function ask(action) {
         if ((!selected && action !== "kill-disable") || busy) return
+        pendingFrom = ""
+        if (action === "connect" && interfaces.trim()) {
+            pendingFrom = interfaces.trim()
+            action = "switch"
+        }
         pendingAction = action; pendingName = selected ? selected.name : ""; confirmOpen = true
     }
     function confirmText() {
         if (pendingAction === "kill-enable") return "Arm the kill switch for " + pendingName + "? Existing connections will be cleared; LAN access, jail traffic and port forwards may stop. UDP to the VPN endpoint, DHCP and network discovery remain allowed."
         if (pendingAction === "kill-disable") return "Disable or recover the kill switch? Normal network access can resume and traffic may leave outside the VPN."
+        if (pendingAction === "switch") return killState === "off" ? "Disconnect " + pendingFrom + " and connect " + pendingName + "? Traffic may use your normal network during the switch or if the new connection fails." : "The kill switch must be disarmed or recovered before switching profiles. It is configured for the current profile."
         if (pendingAction === "connect") return "Connect " + pendingName + "? This may change routes and DNS. " + (killState === "armed" ? "The kill switch is armed." : "Kill-switch protection is not verified.")
         if (pendingAction === "disconnect") return "Disconnect " + pendingName + "? " + (killState === "armed" ? "The kill switch stays armed." : "Traffic may return to your normal network.")
         if (pendingAction === "restart") return "Restart " + pendingName + "? " + (killState === "armed" ? "The kill switch stays armed." : "Traffic may use your normal network during the interruption.")
@@ -568,11 +576,11 @@ ShellRoot {
                     anchors.centerIn: parent; width: 540; height: 230; radius: 12; color: root.palette.cardBackground; border.width: 1; border.color: root.palette.warning
                     Column {
                         anchors.fill: parent; anchors.margins: 20; spacing: 16
-                        Text { text: "Confirm " + root.pendingAction; color: root.palette.primaryText; font.pixelSize: 20; font.bold: true }
+                        Text { text: root.pendingAction === "switch" ? "Switch profiles?" : "Confirm " + root.pendingAction; color: root.palette.primaryText; font.pixelSize: 20; font.bold: true }
                         Text { width: parent.width; height: 90; text: root.confirmText(); color: root.palette.secondaryText; font.pixelSize: 13; wrapMode: Text.WordWrap }
                         Row { spacing: 8
                             Button { label: "Cancel"; onClicked: root.confirmOpen = false }
-                            Button { label: "Confirm"; tone: root.palette.warning; onClicked: { var action = root.pendingAction; root.confirmOpen = false; root.start(action, action === "import" ? root.importName : root.pendingName, root.importPath) } }
+                            Button { label: "Confirm"; tone: root.palette.warning; enabledAction: root.pendingAction !== "switch" || root.killState === "off"; onClicked: { var action = root.pendingAction; root.confirmOpen = false; root.start(action, action === "import" ? root.importName : root.pendingName, action === "switch" ? root.pendingFrom : root.importPath) } }
                         }
                     }
                 }

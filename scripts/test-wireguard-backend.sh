@@ -52,4 +52,17 @@ sh "$backend" disconnect proton | jq -e '.ok' >/dev/null
 printf 'other\n' > "$BSDRUNNER_WG_TEST_ACTIVE"
 if sh "$backend" connect proton > "$work/reject"; then echo 'Concurrent tunnel accepted' >&2; exit 1; fi
 jq -e '.ok == false and (.message | contains("Another WireGuard"))' "$work/reject" >/dev/null
+sh "$backend" import "$work/source.conf" second | jq -e '.ok' >/dev/null
+printf 'proton\n' > "$BSDRUNNER_WG_TEST_ACTIVE"
+sh "$backend" switch second proton | jq -e '.ok and (.message | contains("proton to second"))' >/dev/null
+[ "$(cat "$BSDRUNNER_WG_TEST_ACTIVE")" = second ]
+if sh "$backend" switch proton proton > "$work/reject"; then echo 'Stale switch was accepted' >&2; exit 1; fi
+[ "$(cat "$BSDRUNNER_WG_TEST_ACTIVE")" = second ]
+touch "$work/killswitch-session"
+if sh "$backend" switch proton second > "$work/reject"; then echo 'Switch with kill switch armed was accepted' >&2; exit 1; fi
+[ "$(cat "$BSDRUNNER_WG_TEST_ACTIVE")" = second ]
+rm "$work/killswitch-session"
+if BSDRUNNER_WG_TEST_FAIL=up sh "$backend" switch proton second > "$work/reject"; then echo 'Failed switch reported success' >&2; exit 1; fi
+jq -e '.ok == false and (.message | contains("VPN may be disconnected"))' "$work/reject" >/dev/null
+[ ! -s "$BSDRUNNER_WG_TEST_ACTIVE" ]
 printf 'WireGuard backend tests passed.\n'
