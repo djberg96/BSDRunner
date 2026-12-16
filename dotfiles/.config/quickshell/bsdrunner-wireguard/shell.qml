@@ -53,6 +53,7 @@ ShellRoot {
     property bool stdoutDone: false
     property bool stderrDone: false
     readonly property var selected: findProfile(selectedName)
+    readonly property bool showStatus: busy || statusTone !== "info"
 
     function findProfile(name) {
         for (var i = 0; i < profiles.length; ++i)
@@ -179,7 +180,7 @@ ShellRoot {
         loading = action === "snapshot"
         busy = action !== "snapshot"
         if (action === "kill-enable" || action === "kill-disable") { killState = "unknown"; killMessage = "Updating kill switch…" }
-        if (busy) { statusTone = "info"; statusMessage = "Running " + action + "…" }
+        if (busy) { statusTimer.stop(); statusTone = "info"; statusMessage = "Running " + action + "…" }
         if (action === "kill-enable" || action === "kill-disable")
             process.command = ["sh", killBackend, action === "kill-enable" ? "enable" : "disable", name || ""]
         else
@@ -211,6 +212,7 @@ ShellRoot {
         } else {
             if (action === "import") { selectedName = actionName; importOpen = false }
             statusTone = "success"; statusMessage = payload.message || "Action completed."
+            statusTimer.restart()
             if (action === "kill-enable" || action === "kill-disable") refreshKillSwitch()
             dnsInfo = null
             dnsStatus = "Refreshing DNS status…"
@@ -248,6 +250,7 @@ ShellRoot {
         if (killRefreshPending) { killRefreshPending = false; refreshKillSwitch() }
     }
     Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch() }
+    Timer { id: statusTimer; interval: 8000; repeat: false; onTriggered: { if (root.statusTone === "success") { root.statusTone = "info"; root.statusMessage = "" } } }
     Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: { root.start("snapshot", "", ""); root.refreshKillSwitch() } }
     Timer { interval: 15000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.startDns("summary") }
     Process {
@@ -295,12 +298,12 @@ ShellRoot {
         id: window
         title: "BSDRunner WireGuard"
         visible: true
-        minimumSize: Qt.size(950, 745); maximumSize: Qt.size(950, 745)
+        minimumSize: Qt.size(950, root.showStatus ? 640 : 582); maximumSize: Qt.size(950, root.showStatus ? 640 : 582)
         color: "transparent"
         Rectangle {
             anchors.fill: parent; color: root.palette.frameBackground
             Column {
-                anchors.fill: parent; anchors.margins: 22; spacing: 14
+                anchors.fill: parent; anchors.margins: 18; spacing: 10
                 Row {
                     width: parent.width; height: 56; spacing: 15
                     Column {
@@ -319,7 +322,7 @@ ShellRoot {
                     }
                 }
                 Row {
-                    width: parent.width; height: 320; spacing: 16
+                    width: parent.width; height: 275; spacing: 16
                     Rectangle {
                         width: 238; height: parent.height; radius: 12; color: root.palette.panelBackground; border.width: 1; border.color: root.palette.frameBorder
                         Column {
@@ -385,8 +388,30 @@ ShellRoot {
                     Column {
                         anchors.fill: parent; anchors.margins: 11; spacing: 6
                         Row {
-                            width: parent.width; height: 27
-                            Text { width: parent.width - 120; text: "DNS"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
+                            width: parent.width; height: 27; z: 2
+                            Row {
+                                width: parent.width - 120; height: parent.height; spacing: 7
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: "DNS"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
+                                Rectangle {
+                                    id: dnsHelp
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18; height: 18; radius: 9
+                                    color: root.palette.cardBackground; border.width: 1; border.color: root.palette.mutedText
+                                    Text { anchors.centerIn: parent; text: "i"; color: root.palette.secondaryText; font.pixelSize: 11; font.bold: true }
+                                    MouseArea { id: dnsHelpMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.WhatsThisCursor }
+                                    Rectangle {
+                                        visible: dnsHelpMouse.containsMouse; z: 2; x: dnsHelp.width + 7; y: -5
+                                        width: 390; height: helpText.implicitHeight + 20; radius: 8
+                                        color: root.palette.cardBackground; border.width: 1; border.color: root.palette.frameBorder
+                                        Text {
+                                            id: helpText
+                                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10
+                                            text: "DNS routes are snapshots, not leak tests. Browser DNS and local-network domains can use different paths."
+                                            color: root.palette.primaryText; font.pixelSize: 11; wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                }
+                            }
                             Button { width: 120; height: 27; label: "Check DNS"; enabledAction: !dnsProcess.running && !root.busy; onClicked: root.startDns("check") }
                         }
                         Grid {
@@ -411,11 +436,11 @@ ShellRoot {
                     }
                 }
                 Rectangle {
+                    visible: root.showStatus
                     width: parent.width; height: 48; radius: 9; color: root.palette.panelBackground; border.width: 1
                     border.color: root.statusTone === "error" ? root.palette.danger : root.statusTone === "warning" ? root.palette.warning : root.palette.frameBorder
                     Text { anchors.fill: parent; anchors.margins: 10; text: root.statusMessage; color: root.statusTone === "error" ? root.palette.danger : root.palette.secondaryText; wrapMode: Text.WordWrap; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 }
-                Text { width: parent.width; text: "DNS routes are snapshots, not leak tests. Browser DNS and local-network domains can use different paths."; color: root.palette.mutedText; font.pixelSize: 11; wrapMode: Text.WordWrap }
             }
             Rectangle {
                 visible: root.importOpen && !root.confirmOpen; anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.6)
