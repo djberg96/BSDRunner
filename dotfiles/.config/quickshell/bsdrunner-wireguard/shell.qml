@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Window
 
 ShellRoot {
     id: root
@@ -335,6 +336,7 @@ ShellRoot {
     Connections { target: Quickshell; function onLastWindowClosed() { Qt.quit() } }
     FileDialog {
         id: filePicker
+        parentWindow: window.contentItem.Window.window
         title: "Choose a WireGuard profile"
         nameFilters: ["WireGuard configurations (*.conf)", "All files (*)"]
         onAccepted: {
