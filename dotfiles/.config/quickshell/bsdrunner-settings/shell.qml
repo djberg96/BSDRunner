@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import Quickshell
 import QtQuick
+import QtQuick.Controls
 
 ShellRoot {
     id: root
@@ -317,7 +318,10 @@ ShellRoot {
                                     font.pixelSize: 13
                                     focus: true
                                     clip: true
-                                    onTextChanged: root.searchText = text
+                                    onTextChanged: {
+                                        root.searchText = text
+                                        settingsFlickable.contentY = 0
+                                    }
                                     Keys.onEscapePressed: Qt.quit()
                                 }
                             }
@@ -353,78 +357,92 @@ ShellRoot {
                         width: parent.width
                         height: 424
 
-                        Grid {
-                            id: settingsGrid
+                        Flickable {
+                            id: settingsFlickable
 
-                            width: parent.width
-                            columns: 4
-                            rowSpacing: 12
-                            columnSpacing: 12
+                            anchors.fill: parent
+                            contentWidth: width
+                            contentHeight: settingsGrid.height
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            flickableDirection: Flickable.VerticalFlick
+                            ScrollBar.vertical: ScrollBar {
+                                policy: settingsFlickable.contentHeight > settingsFlickable.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                            }
 
-                            Repeater {
-                                model: root.filteredCategories
+                            Grid {
+                                id: settingsGrid
 
-                                delegate: Rectangle {
-                                    id: categoryCard
+                                width: settingsFlickable.width - (settingsFlickable.contentHeight > settingsFlickable.height ? 12 : 0)
+                                columns: 4
+                                rowSpacing: 12
+                                columnSpacing: 12
 
-                                    required property var modelData
-                                    readonly property color accent: root.accentFor(modelData.tone)
+                                Repeater {
+                                    model: root.filteredCategories
 
-                                    width: (settingsGrid.width - settingsGrid.columnSpacing * 3) / 4
-                                    height: 128
-                                    radius: 15
-                                    color: categoryMouse.containsMouse ? root.palette.cardHover : root.palette.cardBackground
-                                    border.width: categoryMouse.containsMouse ? 2 : 1
-                                    border.color: categoryMouse.containsMouse ? accent : root.palette.frameBorder
+                                    delegate: Rectangle {
+                                        id: categoryCard
 
-                                    Column {
-                                        anchors.fill: parent
-                                        anchors.margins: 14
-                                        spacing: 7
+                                        required property var modelData
+                                        readonly property color accent: root.accentFor(modelData.tone)
 
-                                        Rectangle {
-                                            width: 48
-                                            height: 30
-                                            radius: 9
-                                            color: Qt.alpha(categoryCard.accent, 0.16)
-                                            border.width: 1
-                                            border.color: categoryCard.accent
+                                        width: (settingsGrid.width - settingsGrid.columnSpacing * 3) / 4
+                                        height: 128
+                                        radius: 15
+                                        color: categoryMouse.containsMouse ? root.palette.cardHover : root.palette.cardBackground
+                                        border.width: categoryMouse.containsMouse ? 2 : 1
+                                        border.color: categoryMouse.containsMouse ? accent : root.palette.frameBorder
+
+                                        Column {
+                                            anchors.fill: parent
+                                            anchors.margins: 14
+                                            spacing: 7
+
+                                            Rectangle {
+                                                width: 48
+                                                height: 30
+                                                radius: 9
+                                                color: Qt.alpha(categoryCard.accent, 0.16)
+                                                border.width: 1
+                                                border.color: categoryCard.accent
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: categoryCard.modelData.icon
+                                                    color: categoryCard.accent
+                                                    font.pixelSize: 10
+                                                    font.bold: true
+                                                }
+                                            }
 
                                             Text {
-                                                anchors.centerIn: parent
-                                                text: categoryCard.modelData.icon
-                                                color: categoryCard.accent
-                                                font.pixelSize: 10
+                                                width: parent.width
+                                                text: categoryCard.modelData.title
+                                                color: root.palette.primaryText
+                                                font.pixelSize: 15
                                                 font.bold: true
+                                            }
+
+                                            Text {
+                                                width: parent.width
+                                                text: categoryCard.modelData.detail
+                                                color: root.palette.mutedText
+                                                font.pixelSize: 11
+                                                wrapMode: Text.WordWrap
+                                                maximumLineCount: 2
+                                                elide: Text.ElideRight
                                             }
                                         }
 
-                                        Text {
-                                            width: parent.width
-                                            text: categoryCard.modelData.title
-                                            color: root.palette.primaryText
-                                            font.pixelSize: 15
-                                            font.bold: true
+                                        MouseArea {
+                                            id: categoryMouse
+
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.openCategory(categoryCard.modelData.action)
                                         }
-
-                                        Text {
-                                            width: parent.width
-                                            text: categoryCard.modelData.detail
-                                            color: root.palette.mutedText
-                                            font.pixelSize: 11
-                                            wrapMode: Text.WordWrap
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: categoryMouse
-
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.openCategory(categoryCard.modelData.action)
                                     }
                                 }
                             }
