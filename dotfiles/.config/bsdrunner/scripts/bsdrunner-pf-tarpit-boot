@@ -5,8 +5,6 @@
 # BEFORE: pf sshd endlessh
 # KEYWORD: shutdown
 
-set -e
-
 name="bsdrunner_pf_tarpit"
 rcvar="bsdrunner_pf_tarpit_enable"
 
@@ -76,6 +74,7 @@ install_preserving_metadata() {
 }
 
 rotate_tarpit_port() {
+    set -e
     [ -f "$bsdrunner_pf_tarpit_profile" ] || {
         printf 'BSDRunner PF profile not found: %s\n' "$bsdrunner_pf_tarpit_profile" >&2
         return 1

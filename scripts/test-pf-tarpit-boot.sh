@@ -80,6 +80,25 @@ grep -F 'sshd -t -f ' "$command_log" >/dev/null || fail "rotated sshd configurat
 grep -Fx 'Rotated BSDRunner real SSH port from 22245 to 22277.' "$test_root/output" >/dev/null || fail "rotation should report both ports"
 pass "boot helper rotates and validates the shared SSH port"
 
+if [ "$(uname -s)" = FreeBSD ]; then
+    sed -i '' 's/^ssh_real_port=22277$/ssh_real_port=22245/' "$profile_file"
+    sed -i '' 's/^Port 22277$/Port 22245/' "$sshd_config_file"
+    sh "$repo_root/dotfiles/.config/bsdrunner/scripts/bsdrunner-pf-profile.sh" "$profile_file" >"$pf_config_file"
+    PATH="$fixture_bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+    _rc_conf_loaded=true \
+    bsdrunner_pf_tarpit_enable=YES \
+    BSDRUNNER_PF_TARPIT_TEST_PORT=22277 \
+    BSDRUNNER_PF_TARPIT_TEST_LOG="$command_log" \
+    bsdrunner_pf_tarpit_profile="$profile_file" \
+    bsdrunner_pf_tarpit_pf_config="$pf_config_file" \
+    bsdrunner_pf_tarpit_sshd_config="$sshd_config_file" \
+    bsdrunner_pf_tarpit_renderer="$repo_root/dotfiles/.config/bsdrunner/scripts/bsdrunner-pf-profile.sh" \
+    sh "$boot_helper" start >"$test_root/rc-output"
+    grep -Fx 'ssh_real_port=22277' "$profile_file" >/dev/null || fail "rc service should rotate the profile port"
+    grep -Fx 'Port 22277' "$sshd_config_file" >/dev/null || fail "rc service should rotate the sshd port"
+    pass "FreeBSD rc service starts and rotates the SSH port"
+fi
+
 sed -i '' 's/^allow_ssh_tarpit=yes$/allow_ssh_tarpit=no/' "$profile_file"
 before_profile="$(cksum "$profile_file")"
 before_pf="$(cksum "$pf_config_file")"
