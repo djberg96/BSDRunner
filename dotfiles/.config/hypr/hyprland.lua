@@ -22,6 +22,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("sh ~/.config/bsdrunner/scripts/bsdrunner-start-waybar.sh")
     hl.exec_cmd("sh ~/.config/bsdrunner/scripts/bsdrunner-start-clipboard.sh")
     hl.exec_cmd("sh ~/.config/bsdrunner/scripts/bsdrunner-timezone-auto.sh startup")
+    hl.exec_cmd("sh ~/.config/bsdrunner/scripts/bsdrunner-wireguard-autostart.sh startup")
 end)
 
 hl.env("XCURSOR_THEME", "Adwaita")

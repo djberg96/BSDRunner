@@ -13,6 +13,7 @@ ShellRoot {
     readonly property string killBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-killswitch.sh"
     readonly property string dnsBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-dns.sh"
     readonly property string ipBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-ip.sh"
+    readonly property string autoBackend: themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-wireguard-autostart.sh"
     property var profiles: []
     property string selectedName: ""
     property string interfaces: ""
@@ -38,6 +39,12 @@ ShellRoot {
     property bool killExited: false
     property int killExitCode: 0
     property bool killRefreshPending: false
+    property bool autoEnabled: false
+    property bool autoLoaded: false
+    property string autoOutput: ""
+    property bool autoOutputDone: false
+    property bool autoExited: false
+    property int autoExitCode: 0
     property string externalIpv4: "Not checked"
     property string externalIpv6: "Not checked"
     property string externalOutput: ""
@@ -296,6 +303,18 @@ ShellRoot {
     function invalidateExternalIp() {
         externalGeneration++; externalIpv4 = "Not checked"; externalIpv6 = "Not checked"
     }
+    function startAuto(action) {
+        if (autoProcess.running) return
+        autoOutput = ""; autoOutputDone = false; autoExited = false; autoExitCode = 0
+        autoProcess.command = ["sh", autoBackend, action]; autoProcess.running = true
+    }
+    function finishAuto() {
+        if (!autoExited || !autoOutputDone) return
+        var payload = null
+        try { payload = JSON.parse(autoOutput) } catch (e) {}
+        if (autoExitCode === 0 && payload && payload.ok) { autoEnabled = !!payload.enabled; autoLoaded = true }
+        else { autoLoaded = false; statusTone = "error"; statusMessage = "Unable to read or update automatic WireGuard login." }
+    }
     function refreshExternalIp() {
         if (busy || externalIpProcess.running) return
         externalIpv4 = "Checking…"; externalIpv6 = "Checking…"
@@ -314,7 +333,7 @@ ShellRoot {
             } else { externalIpv4 = "Unavailable"; externalIpv6 = "Unavailable" }
         }
     }
-    Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch() }
+    Component.onCompleted: { start("snapshot", "", ""); startDns("summary"); refreshKillSwitch(); startAuto("status") }
     Timer { id: statusTimer; interval: 8000; repeat: false; onTriggered: { if (root.statusTone === "success") { root.statusTone = "info"; root.statusMessage = "" } } }
     Timer { interval: 5000; repeat: true; running: !root.busy && !root.loading && !root.importOpen && !root.confirmOpen; onTriggered: { root.start("snapshot", "", ""); root.refreshKillSwitch() } }
     Timer { interval: 15000; repeat: true; running: !root.busy && !root.importOpen && !root.confirmOpen; onTriggered: root.startDns("summary") }
@@ -340,6 +359,11 @@ ShellRoot {
         stdout: StdioCollector { onStreamFinished: { root.externalOutput = this.text; root.externalStdoutDone = true; root.finishExternalIp() } }
         stderr: StdioCollector { onStreamFinished: { root.externalStderrDone = true; root.finishExternalIp() } }
         onExited: function(code) { root.externalExitCode = code; root.externalExited = true; root.finishExternalIp() }
+    }
+    Process {
+        id: autoProcess
+        stdout: StdioCollector { onStreamFinished: { root.autoOutput = this.text; root.autoOutputDone = true; root.finishAuto() } }
+        onExited: function(code) { root.autoExitCode = code; root.autoExited = true; root.finishAuto() }
     }
     Connections { target: Quickshell; function onLastWindowClosed() { Qt.quit() } }
     FileDialog {
@@ -492,7 +516,7 @@ ShellRoot {
                         Row {
                             width: parent.width; height: 27; z: 2
                             Row {
-                                width: parent.width; height: parent.height; spacing: 7
+                                width: parent.width - 180; height: parent.height; spacing: 7
                                 Text { anchors.verticalCenter: parent.verticalCenter; text: "DNS"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
                                 Rectangle {
                                     id: dnsHelp
@@ -514,6 +538,7 @@ ShellRoot {
                                     }
                                 }
                             }
+                            Button { width: 180; height: 27; label: "Random at login: " + (root.autoLoaded ? (root.autoEnabled ? "On" : "Off") : "Unknown"); tooltip: "Connect one randomly selected valid profile when the desktop starts. This does not protect traffic before login or arm the kill switch."; enabledAction: root.autoLoaded && !autoProcess.running; onClicked: root.startAuto(root.autoEnabled ? "disable" : "enable") }
                         }
                         Grid {
                             width: parent.width; columns: 2; columnSpacing: 14; rowSpacing: 6

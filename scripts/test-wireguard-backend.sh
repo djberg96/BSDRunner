@@ -65,4 +65,8 @@ rm "$work/killswitch-session"
 if BSDRUNNER_WG_TEST_FAIL=up sh "$backend" switch proton second > "$work/reject"; then echo 'Failed switch reported success' >&2; exit 1; fi
 jq -e '.ok == false and (.message | contains("VPN may be disconnected"))' "$work/reject" >/dev/null
 [ ! -s "$BSDRUNNER_WG_TEST_ACTIVE" ]
+sh "$backend" random-connect | jq -e '.ok and (.profile == "proton" or .profile == "second")' >/dev/null
+active_before="$(cat "$BSDRUNNER_WG_TEST_ACTIVE")"
+if sh "$backend" random-connect > "$work/reject"; then echo 'Random connection replaced an active tunnel' >&2; exit 1; fi
+[ "$(cat "$BSDRUNNER_WG_TEST_ACTIVE")" = "$active_before" ]
 printf 'WireGuard backend tests passed.\n'

@@ -187,13 +187,33 @@ root_switch() {
     wg-quick up "$profile_dir/$new_name.conf" >"$log_dir/output" 2>&1 || fail "Disconnected $old_name, but could not connect $new_name. The VPN may be disconnected; check routes and DNS."
     result true "Switched from $old_name to $new_name. A handshake is still needed to confirm communication."
 }
+root_random_connect() {
+    privileged || fail 'Privilege is required to change a VPN connection.'
+    interfaces="$(wg show interfaces 2>/dev/null)" || fail 'Unable to read WireGuard interfaces.'
+    [ -z "$interfaces" ] || fail 'A WireGuard interface is already active; no profile was changed.'
+    candidates=""
+    count=0
+    for file in "$profile_dir"/*.conf; do
+        [ -f "$file" ] || continue
+        candidate="${file##*/}"; candidate="${candidate%.conf}"
+        secure_profile "$candidate" || continue
+        candidates="${candidates}${candidate}
+"
+        count=$((count + 1))
+    done
+    [ "$count" -gt 0 ] || fail 'No valid WireGuard profiles are available.'
+    choice="$(jot -r 1 1 "$count")" || fail 'Unable to select a random profile.'
+    name="$(printf '%s' "$candidates" | sed -n "${choice}p")"
+    payload="$(root_action connect "$name")" || { printf '%s\n' "$payload"; return 1; }
+    printf '%s\n' "$payload" | jq -c --arg profile "$name" '. + {profile:$profile}'
+}
 action="${1:-snapshot}"; shift || true
 case "$action" in
-    snapshot|import|connect|disconnect|restart|switch)
+    snapshot|import|connect|disconnect|restart|switch|random-connect)
         command -v jq >/dev/null 2>&1 || { printf '{"ok":false,"message":"jq is required."}\n'; exit 1; }
         command -v mdo >/dev/null 2>&1 || fail 'mdo is required for protected profile and interface access.'
         case "$action" in
-            connect|disconnect|restart|switch)
+            connect|disconnect|restart|switch|random-connect)
                 lock_dir="${HOME}/.config/bsdrunner/pf"
                 if [ "${BSDRUNNER_WG_TEST_MODE:-}" = 1 ] && [ "$(id -u)" != 0 ]; then lock_dir="${BSDRUNNER_WG_TEST_DIR:?}/.."; fi
                 mkdir -p "$lock_dir"
@@ -206,6 +226,7 @@ case "$action" in
     _killswitch-params) root_killswitch_params "${1:-}" ;;
     _import) root_import "${1:-}" "${2:-}" ;;
     _switch) root_switch "${1:-}" "${2:-}" ;;
+    _random-connect) root_random_connect ;;
     _connect|_disconnect|_restart) root_action "${action#_}" "${1:-}" ;;
     *) fail 'Unknown WireGuard action.' ;;
 esac

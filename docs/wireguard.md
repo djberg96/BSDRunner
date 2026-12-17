@@ -26,6 +26,13 @@ applications can use different paths, so a successful result does not prove
 that all traffic is protected. A VPN connection change clears the previous
 results; use Check IP again to get fresh addresses.
 
+**Random at login** optionally selects one of the valid installed profiles and
+starts it when the BSDRunner desktop starts. It is off by default and leaves an
+existing WireGuard connection alone. The desktop reports connection failures.
+This runs after login, does not arm the kill switch, and does not protect traffic
+before the VPN is connected. A started interface still needs a handshake to
+confirm connectivity.
+
 Import selects a `.conf` file and a 1–15 character interface name. BSDRunner
 copies it into the profile directory with root ownership and mode 600. It does
 not delete or change permissions on the original: protect or remove that file
