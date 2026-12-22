@@ -83,6 +83,12 @@ ShellRoot {
             if (profiles[i].name === name) return profiles[i]
         return null
     }
+    function activeProfilesFirst(items) {
+        var active = [], inactive = []
+        for (var i = 0; i < items.length; ++i)
+            (items[i].active ? active : inactive).push(items[i])
+        return active.concat(inactive)
+    }
     function bytes(value) {
         var n = Number(value || 0), units = ["B", "KiB", "MiB", "GiB", "TiB"], i = 0
         while (n >= 1024 && i < units.length - 1) { n /= 1024; ++i }
@@ -236,7 +242,7 @@ ShellRoot {
         }
         if (action === "snapshot") {
             var interfacesChanged = profilesLoaded && interfaces !== (payload.interfaces || "")
-            profiles = payload.profiles || []
+            profiles = activeProfilesFirst(payload.profiles || [])
             interfaces = payload.interfaces || ""
             profilesLoaded = true
             if (interfacesChanged) invalidateExternalIp()
