@@ -76,8 +76,8 @@ The snapshot action returns JSON with:
 
 The setup checklist is: install Blackship, choose a ZFS pool, create the private
 network, then pick a starter. The confirmed installer accepts only the official
-FreeBSD amd64 0.6.2 archive, verifies SHA-256
-`e0548d6db082e538ca51b97e5b32ec215aa09d987894d68b09f61fc6fbb4535b`,
+FreeBSD amd64 0.6.5 archive, verifies SHA-256
+`b3689c0ffae28a248a76ea7f8d679cbed5d1b879241b6ed9171feb5dedbd0d49`,
 validates `capabilities`, and does not downgrade a compatible newer release.
 
 BSDRunner owns one project assembled from ordered Blackship manifests:

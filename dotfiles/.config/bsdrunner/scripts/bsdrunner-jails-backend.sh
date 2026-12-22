@@ -41,9 +41,9 @@ export PATH
 jq_command="${BSDRUNNER_JQ_BIN:-jq}"
 
 blackship_min_version="0.6.2"
-blackship_release_version="0.6.2"
-blackship_release_sha256="e0548d6db082e538ca51b97e5b32ec215aa09d987894d68b09f61fc6fbb4535b"
-blackship_release_url="https://github.com/seuros/blackship/releases/download/blackship-v0.6.2/blackship-freebsd-amd64.tar.gz"
+blackship_release_version="0.6.5"
+blackship_release_sha256="b3689c0ffae28a248a76ea7f8d679cbed5d1b879241b6ed9171feb5dedbd0d49"
+blackship_release_url="https://github.com/seuros/blackship/releases/download/blackship-v0.6.5/blackship-freebsd-amd64.tar.gz"
 blackship_required_operations="ps.host armada.up armada.up.dry_run"
 blackship_network_name="bsdrunner"
 blackship_bridge="blackship0"
@@ -351,8 +351,8 @@ blackship_snapshot_json() {
     recommended_address="$(blackship_recommended_address 2>/dev/null || true)"
     rctl_enabled=false
     blackship_rctl_enabled && rctl_enabled=true
-    printf '{"available":%s,"compatible":%s,"minimum_version":"%s","version":"%s","output_schema_version":%s,"manifest":"%s","configured":%s,"recommended_address":"%s","rctl_enabled":%s,"missing_operations":' \
-        "$blackship_available" "$blackship_compatible" "$blackship_min_version" \
+    printf '{"available":%s,"compatible":%s,"minimum_version":"%s","install_version":"%s","version":"%s","output_schema_version":%s,"manifest":"%s","configured":%s,"recommended_address":"%s","rctl_enabled":%s,"missing_operations":' \
+        "$blackship_available" "$blackship_compatible" "$blackship_min_version" "$blackship_release_version" \
         "$(printf '%s' "$blackship_version" | json_escape)" \
         "${blackship_schema:-null}" \
         "$(printf '%s' "$blackship_manifest" | json_escape)" "$manifest_exists" "$(printf '%s' "$recommended_address" | json_escape)" "$rctl_enabled"
