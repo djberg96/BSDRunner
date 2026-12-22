@@ -3,6 +3,7 @@
 set -eu
 
 session_name="${1:-BSDRunner}"
+login_theme="${2:-${BSDRUNNER_LOGIN_THEME:-}}"
 home_config="$HOME/.config"
 launcher="$home_config/bsdrunner/scripts/bsdrunner-launch-hyprland.sh"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
@@ -21,11 +22,11 @@ launch_logged() {
     chmod 600 "$session_log"
     umask "$old_umask"
 
-    if [ "$session_name" = BSDRunner ] && [ -n "${BSDRUNNER_LOGIN_THEME:-}" ]; then
-        case "$BSDRUNNER_LOGIN_THEME" in
+    if [ "$session_name" = BSDRunner ] && [ -n "$login_theme" ]; then
+        case "$login_theme" in
             default|haas-bioroid|jinteki|nbn|weyland)
                 BSDRUNNER_THEME_PREPARE_ONLY=1 sh "$home_config/bsdrunner/scripts/bsdrunner-apply-theme.sh" \
-                    "$BSDRUNNER_LOGIN_THEME" >>"$session_log" 2>&1 || \
+                    "$login_theme" >>"$session_log" 2>&1 || \
                     printf '%s\n' "Could not apply the selected login theme." >>"$session_log"
                 ;;
         esac

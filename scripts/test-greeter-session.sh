@@ -41,9 +41,9 @@ chmod 755 "$theme_helper"
 visible_output="$test_root/visible.log"
 HOME="$test_home" \
 XDG_STATE_HOME="$state_home" \
-BSDRUNNER_LOGIN_THEME=jinteki \
+BSDRUNNER_LOGIN_THEME=haas-bioroid \
 BSDRUNNER_SESSION_TEST_MESSAGE=first \
-    sh "$session_helper" BSDRunner >"$visible_output" 2>&1
+    sh "$session_helper" BSDRunner jinteki >"$visible_output" 2>&1
 
 [ "$(cat "$test_home/theme-applied")" = jinteki ] || fail "selected theme was not prepared"
 [ ! -s "$visible_output" ] || fail "compositor output leaked to the login VT"
@@ -63,6 +63,13 @@ grep -Fx 'stdout: second' "$state_home/bsdrunner/session.log" >/dev/null || \
 grep -Fx 'stdout: first' "$state_home/bsdrunner/session.previous.log" >/dev/null || \
     fail "the previous session log was not retained"
 [ "$(cat "$test_home/theme-applied")" = jinteki ] || fail "invalid theme was applied"
+
+HOME="$test_home" \
+XDG_STATE_HOME="$state_home" \
+BSDRUNNER_LOGIN_THEME=weyland \
+BSDRUNNER_SESSION_TEST_MESSAGE=third \
+    sh "$session_helper" BSDRunner >"$visible_output" 2>&1
+[ "$(cat "$test_home/theme-applied")" = weyland ] || fail "legacy environment theme was not prepared"
 
 mode="$(stat -f '%Lp' "$state_home/bsdrunner/session.log" 2>/dev/null || stat -c '%a' "$state_home/bsdrunner/session.log")"
 [ "$mode" = 600 ] || fail "session log permissions are not private"

@@ -56,17 +56,21 @@ impl Theme {
 }
 
 impl Session {
-    fn command(self) -> Vec<String> {
+    fn command(self, theme: Option<Theme>) -> Vec<String> {
         let name = match self {
             Self::Bsdrunner => "BSDRunner",
             Self::Terminal => "Terminal",
         };
 
-        vec![
+        let mut command = vec![
             "/bin/sh".to_string(),
             "$HOME/.config/bsdrunner/scripts/bsdrunner-greeter-session.sh".to_string(),
             name.to_string(),
-        ]
+        ];
+        if let Some(theme) = theme {
+            command.push(theme.name().to_string());
+        }
+        command
     }
 }
 
@@ -193,7 +197,7 @@ fn handle_response(mut login: Login, mut response: GreetdResponse) -> Result<Sta
                 response = send(
                     &mut login.stream,
                     GreetdRequest::StartSession {
-                        cmd: login.session.command(),
+                        cmd: login.session.command(login.theme),
                         env: environment,
                     },
                 )?;

@@ -60,6 +60,7 @@ fn completes_secret_authentication_and_starts_the_selected_session() {
                         "/bin/sh",
                         "$HOME/.config/bsdrunner/scripts/bsdrunner-greeter-session.sh",
                         "BSDRunner",
+                        "jinteki",
                     ]
                 );
                 assert_eq!(
