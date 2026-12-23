@@ -16,19 +16,24 @@ wallpaper_path="$(tr -d '\n' < "$wallpaper_file")"
 wallpaper_dir="$(dirname "$wallpaper_path")"
 daemon_log="/tmp/bsdrunner-swww-daemon.log"
 
-pkill swww-daemon >/dev/null 2>&1 || true
-
-if swww-daemon --help 2>/dev/null | grep -q -- '--no-cache'; then
-    swww-daemon --no-cache > "$daemon_log" 2>&1 &
-else
-    swww-daemon > "$daemon_log" 2>&1 &
-fi
-sleep 2
-
-if ! pgrep -x swww-daemon >/dev/null 2>&1; then
-    echo ":: swww-daemon failed to start" >&2
-    [ -s "$daemon_log" ] && cat "$daemon_log" >&2
-    exit 1
+new_daemon=false
+if ! swww query >/dev/null 2>&1; then
+    new_daemon=true
+    if swww-daemon --help 2>/dev/null | grep -q -- '--no-cache'; then
+        swww-daemon --no-cache > "$daemon_log" 2>&1 &
+    else
+        swww-daemon > "$daemon_log" 2>&1 &
+    fi
+    attempts=0
+    until swww query >/dev/null 2>&1; do
+        if [ "$attempts" -ge 20 ]; then
+            echo ":: swww-daemon did not become ready" >&2
+            [ ! -s "$daemon_log" ] || cat "$daemon_log" >&2
+            exit 1
+        fi
+        sleep 0.25
+        attempts=$((attempts + 1))
+    done
 fi
 
 theme_wallpapers() {
@@ -127,6 +132,21 @@ wallpaper_for_workspace() {
 
 set_wallpaper_image() {
     target_wallpaper="$1"
+    # Show the matching still while swww prepares a large animation at login.
+    if [ "$new_daemon" = true ]; then
+        new_daemon=false
+        case "$target_wallpaper" in
+            *.gif)
+                for ext in jpg jpeg png webp; do
+                    still="${target_wallpaper%.gif}.$ext"
+                    if [ -f "$still" ]; then
+                        swww img --transition-type none "$still" || true
+                        break
+                    fi
+                done
+                ;;
+        esac
+    fi
     swww img "$target_wallpaper"
 }
 
@@ -145,11 +165,10 @@ apply_workspace_wallpaper() {
     set_wallpaper_image "$target_wallpaper" || echo ":: Failed to apply wallpaper: $target_wallpaper" >&2
 }
 
-last_workspace_id=""
-
 # Paint something immediately so a slow/empty hyprctl response does not leave
 # the desktop blank after restarting swww-daemon.
-apply_workspace_wallpaper "$(active_workspace_slot || true)"
+last_workspace_id="$(active_workspace_slot || true)"
+apply_workspace_wallpaper "$last_workspace_id"
 
 while :; do
     workspace_id="$(active_workspace_slot || true)"

@@ -313,8 +313,11 @@ fi
 (sh "$runner_home/scripts/bsdrunner-start-waybar.sh" >/tmp/bsdrunner-waybar.log 2>&1 &) >/dev/null 2>&1
 
 pkill -f bsdrunner-start-wallpaper.sh 2>/dev/null || true
-pkill swww-daemon 2>/dev/null || true
-(sh "$runner_home/scripts/bsdrunner-start-wallpaper.sh" >/tmp/bsdrunner-wallpaper.log 2>&1 &) >/dev/null 2>&1
+if [ -s "$runner_home/current-wallpaper" ]; then
+    (sh "$runner_home/scripts/bsdrunner-start-wallpaper.sh" >/tmp/bsdrunner-wallpaper.log 2>&1 &) >/dev/null 2>&1
+else
+    swww kill >/dev/null 2>&1 || true
+fi
 
 hyprctl reload >/tmp/bsdrunner-hypr-reload.log 2>&1 || true
 

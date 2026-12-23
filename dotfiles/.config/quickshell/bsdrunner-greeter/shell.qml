@@ -636,7 +636,7 @@ ShellRoot {
                                 width: parent.width
                                 height: passwordField.height
                                 y: loginColumn.y + passwordField.y
-                                text: "Theme: " + root.palette.name + (root.themeMenuOpen ? "  ˄" : "  ˅")
+                                text: "Theme: " + (themeLoader.selectedTheme.length > 0 ? root.palette.name : "Keep current") + (root.themeMenuOpen ? "  ˄" : "  ˅")
                                 enabled: !root.loginInProgress
                                 onClicked: { root.sessionMenuOpen = false; root.themeMenuOpen = !root.themeMenuOpen }
                                 Keys.onDownPressed: {
@@ -768,6 +768,8 @@ ShellRoot {
                                             id: themeOption
                                             required property string fileName
                                             required property int index
+                                            Keys.onReturnPressed: selectTheme()
+                                            Keys.onEnterPressed: selectTheme()
                                             Keys.onEscapePressed: { root.themeMenuOpen = false; themeButton.forceActiveFocus() }
                                             Keys.onDownPressed: themeOptions.itemAt((index + 1) % themeOptions.count).forceActiveFocus()
                                             Keys.onUpPressed: themeOptions.itemAt((index + themeOptions.count - 1) % themeOptions.count).forceActiveFocus()
@@ -776,14 +778,15 @@ ShellRoot {
                                             text: fileName.split("-").map(function(part) {
                                                 return part.charAt(0).toUpperCase() + part.slice(1)
                                             }).join("-")
-                                            onClicked: {
+                                            onClicked: selectTheme()
+                                            function selectTheme() {
                                                 themeLoader.selectedTheme = fileName
                                                 root.themeMenuOpen = false
                                                 themeButton.forceActiveFocus()
                                             }
                                             background: Rectangle {
                                                 radius: 10
-                                                color: themeOption.hovered || themeOption.visualFocus || root.activeTheme === themeOption.fileName ? root.palette.cardHover : "transparent"
+                                                color: themeOption.hovered || themeOption.visualFocus || themeLoader.selectedTheme === themeOption.fileName ? root.palette.cardHover : "transparent"
                                             }
                                             contentItem: Text {
                                                 text: themeOption.text
