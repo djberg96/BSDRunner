@@ -6,6 +6,7 @@
 #workspaces,
 #custom-theme,
 #custom-apps,
+#custom-settings,
 #custom-wallpaper-animation,
 #window,
 #cpu,
@@ -117,13 +118,15 @@ tooltip {
     background: rgba(31, 41, 48, 0.97);
 }
 
-#custom-apps {
+#custom-apps,
+#custom-settings {
     background: rgba(31, 41, 48, 0.97);
     color: #dff6ff;
     border-color: rgba(143, 211, 255, 0.34);
 }
 
-#custom-apps:hover {
+#custom-apps:hover,
+#custom-settings:hover {
     background: rgba(49, 65, 75, 0.98);
     border-color: rgba(143, 211, 255, 0.48);
 }

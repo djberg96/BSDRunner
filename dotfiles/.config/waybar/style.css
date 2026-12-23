@@ -21,6 +21,7 @@ tooltip {
 #workspaces,
 #custom-theme,
 #custom-apps,
+#custom-settings,
 #custom-wallpaper-animation,
 #window,
 #cpu,
@@ -59,6 +60,11 @@ tooltip {
     letter-spacing: 0.06em;
 }
 
+#custom-settings {
+    font-family: "Font Awesome 7 Free Solid", "Font Awesome 6 Free Solid", "Symbols Nerd Font", sans-serif;
+    min-width: 16px;
+}
+
 #custom-wallpaper-animation {
     color: #d8dee9;
     font-weight: 800;
@@ -90,7 +96,8 @@ tooltip {
     background: rgba(236, 239, 244, 0.10);
 }
 
-#custom-apps:hover {
+#custom-apps:hover,
+#custom-settings:hover {
     background: rgba(236, 239, 244, 0.10);
 }
 

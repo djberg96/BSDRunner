@@ -19,6 +19,7 @@
 #custom-network,
 #custom-battery,
 #custom-apps,
+#custom-settings,
 #clock,
 #custom-clock,
 #tray,
@@ -72,7 +73,8 @@
     border-color: rgba(255, 179, 71, 0.56);
 }
 
-#custom-apps:hover {
+#custom-apps:hover,
+#custom-settings:hover {
     background: rgba(106, 74, 13, 0.98);
     border-color: rgba(255, 179, 71, 0.56);
 }
