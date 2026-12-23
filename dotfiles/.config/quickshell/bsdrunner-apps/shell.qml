@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import Quickshell
+import Quickshell.Io
 import QtQuick
 
 ShellRoot {
@@ -11,8 +12,7 @@ ShellRoot {
     }
 
     readonly property var palette: themeLoader.palette
-    property bool open: false
-    property string pendingAction: ""
+    property bool open: Quickshell.env("BSDRUNNER_APPS_START_HIDDEN") !== "1"
     property var apps: [
         {
             "action": "settings",
@@ -158,58 +158,47 @@ ShellRoot {
 
     function closeMenu() {
         open = false
-        closeTimer.restart()
+        appList.contentY = appList.originY
     }
 
     function launch(action) {
-        pendingAction = action
-        open = false
-        launchTimer.restart()
+        var command = commandFor(action)
+        closeMenu()
+        if (command.length > 0)
+            Quickshell.execDetached(command)
     }
 
-    Timer {
-        id: openTimer
-
-        interval: 24
-        repeat: false
-        onTriggered: root.open = true
+    function toggleMenu() {
+        if (open)
+            closeMenu()
+        else
+            open = true
     }
 
-    Timer {
-        id: closeTimer
-
-        interval: 150
-        repeat: false
-        onTriggered: Qt.quit()
-    }
-
-    Timer {
-        id: launchTimer
-
-        interval: 150
-        repeat: false
-        onTriggered: {
-            var command = root.commandFor(root.pendingAction)
-            if (command.length > 0)
-                Quickshell.execDetached(command)
-            Qt.quit()
+    SocketServer {
+        path: Quickshell.env("BSDRUNNER_APPS_SOCKET") || ""
+        active: path.length > 0
+        handler: Socket {
+            id: client
+            parser: SplitParser {
+                onRead: message => {
+                    if (message === "toggle")
+                        root.toggleMenu()
+                    client.connected = false
+                }
+            }
         }
     }
 
-    Component.onCompleted: openTimer.restart()
-
-    Connections {
-        target: Quickshell
-
-        function onLastWindowClosed() {
-            Qt.quit()
-        }
+    IpcHandler {
+        target: "apps"
+        function toggle(): void { root.toggleMenu() }
     }
 
     PanelWindow {
         id: window
 
-        visible: true
+        visible: root.open
         implicitWidth: 330
         implicitHeight: 600
         color: "transparent"
@@ -234,25 +223,10 @@ ShellRoot {
 
                 width: parent.width
                 height: parent.height
-                y: root.open ? 0 : -height - 8
-                opacity: root.open ? 1.0 : 0.0
                 radius: 8
                 color: root.palette.frameBackground
                 border.width: 1
                 border.color: root.palette.frameBorder
-
-                Behavior on y {
-                    NumberAnimation {
-                        duration: 150
-                        easing.type: Easing.OutCubic
-                    }
-                }
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 120
-                    }
-                }
 
                 Column {
                     anchors.fill: parent
@@ -303,6 +277,7 @@ ShellRoot {
                     }
 
                     Flickable {
+                        id: appList
                         width: parent.width
                         height: parent.height - 32
                         contentWidth: width
