@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import QtQuick.Controls
 
 ShellRoot {
     id: root
@@ -1292,6 +1293,11 @@ ShellRoot {
                                             border.width: 1
                                             border.color: root.palette.success
                                             opacity: root.selectedDatasetCanHaveChildren() && !root.runningAction ? 1 : 0.45
+                                            ToolTip.visible: datasetCreateHover.hovered
+                                            ToolTip.delay: 350
+                                            ToolTip.text: "Create a child filesystem. It inherits the parent's\nsettings, including encryption."
+
+                                            HoverHandler { id: datasetCreateHover }
 
                                             Text {
                                                 anchors.centerIn: parent
@@ -1317,6 +1323,10 @@ ShellRoot {
                                             color: newEncryptedMouse.containsMouse ? root.palette.cardHover : root.palette.cardBackground
                                             border.width: 1; border.color: root.palette.accent
                                             opacity: root.selectedDatasetCanHaveChildren() && !root.runningAction ? 1 : 0.45
+                                            ToolTip.visible: newEncryptedHover.hovered
+                                            ToolTip.delay: 350
+                                            ToolTip.text: "Create a new child with its own passphrase.\nExisting data and snapshots are unchanged."
+                                            HoverHandler { id: newEncryptedHover }
                                             Text { anchors.centerIn: parent; text: "New Encrypted Dataset"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
                                             MouseArea {
                                                 id: newEncryptedMouse
@@ -1331,6 +1341,14 @@ ShellRoot {
                                             color: keyActionMouse.containsMouse ? root.palette.cardHover : root.palette.cardBackground
                                             border.width: 1; border.color: root.palette.accent
                                             opacity: root.canManageKey() && !root.runningAction ? 1 : 0.45
+                                            ToolTip.visible: keyActionHover.hovered
+                                            ToolTip.delay: 350
+                                            ToolTip.text: !root.canManageKey()
+                                                ? "Select a filesystem that is its own encryption root,\nwith a passphrase and prompt key location."
+                                                : root.selectedDataset.keystatus === "available"
+                                                ? "Unmount this filesystem and unload its key.\nUnmount child datasets first."
+                                                : "Load this dataset's key with its passphrase\nand mount it when possible."
+                                            HoverHandler { id: keyActionHover }
                                             Text { anchors.centerIn: parent; text: root.selectedDataset && root.selectedDataset.keystatus === "available" ? "Lock Dataset" : "Unlock Dataset"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
                                             MouseArea {
                                                 id: keyActionMouse
@@ -1352,6 +1370,11 @@ ShellRoot {
                                             border.width: 1
                                             border.color: root.palette.accent
                                             opacity: root.selectedDatasetName && !root.runningAction ? 1 : 0.45
+                                            ToolTip.visible: datasetSnapshotsHover.hovered
+                                            ToolTip.delay: 350
+                                            ToolTip.text: "View and create snapshots of the selected dataset,\nor choose one to roll back or delete."
+
+                                            HoverHandler { id: datasetSnapshotsHover }
 
                                             Text {
                                                 anchors.centerIn: parent
