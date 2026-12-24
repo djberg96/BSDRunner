@@ -42,6 +42,8 @@ ShellRoot {
     property string pendingActionLabel: ""
     property string pendingActionDescription: ""
     property bool pendingSnapshotRecursive: false
+    property string pendingDatasetName: ""
+    property string deleteDatasetConfirmation: ""
     property string snapshotName: ""
     property string datasetChildName: ""
     property string datasetMountpoint: ""
@@ -328,6 +330,8 @@ ShellRoot {
         pendingActionLabel = label
         pendingActionDescription = description
         pendingSnapshotRecursive = false
+        pendingDatasetName = actionId === "destroy-dataset" ? selectedDatasetName : ""
+        deleteDatasetConfirmation = ""
     }
 
     function openCreateDatasetDialog() {
@@ -355,10 +359,14 @@ ShellRoot {
         pendingActionLabel = ""
         pendingActionDescription = ""
         pendingSnapshotRecursive = false
+        pendingDatasetName = ""
+        deleteDatasetConfirmation = ""
     }
 
     function confirmPendingAction() {
         if (!pendingActionId)
+            return
+        if (pendingActionId === "destroy-dataset" && deleteDatasetConfirmation !== pendingDatasetName)
             return
 
         activeActionId = pendingActionId
@@ -381,9 +389,10 @@ ShellRoot {
             activeActionArg6 = datasetCompression
             activeActionArg7 = datasetAtime
             activeActionArg8 = datasetRecordsize
-        } else if (pendingActionId === "lock-dataset") {
-            activeActionArg1 = selectedDatasetName
-            activeActionArg2 = ""; activeActionArg3 = ""; activeActionArg4 = ""
+        } else if (pendingActionId === "lock-dataset" || pendingActionId === "destroy-dataset") {
+            activeActionArg1 = pendingActionId === "destroy-dataset" ? pendingDatasetName : selectedDatasetName
+            activeActionArg2 = pendingActionId === "destroy-dataset" ? deleteDatasetConfirmation : ""
+            activeActionArg3 = ""; activeActionArg4 = ""
             activeActionArg5 = ""; activeActionArg6 = ""; activeActionArg7 = ""; activeActionArg8 = ""
         } else {
             activeActionArg1 = selectedSnapshotName
@@ -1252,7 +1261,7 @@ ShellRoot {
 
                                 Rectangle {
                                     width: parent.width
-                                    height: 292
+                                    height: 340
                                     radius: 8
                                     color: root.palette.panelBackground
                                     border.width: 1
@@ -1398,12 +1407,30 @@ ShellRoot {
                                                 onClicked: root.showSnapshots()
                                             }
                                         }
+
+                                        Rectangle {
+                                            width: parent.width; height: 40; radius: 8
+                                            color: deleteDatasetMouse.containsMouse ? root.palette.cardHover : root.palette.cardBackground
+                                            border.width: 1; border.color: root.palette.danger
+                                            opacity: root.selectedDatasetName && !root.isPoolDataset(root.selectedDatasetName) && !root.runningAction ? 1 : 0.45
+                                            ToolTip.visible: deleteDatasetHover.hovered
+                                            ToolTip.delay: 350
+                                            ToolTip.text: "Permanently delete the selected dataset and its files.\nChildren and snapshots must be removed separately."
+                                            HoverHandler { id: deleteDatasetHover }
+                                            Text { anchors.centerIn: parent; text: "Delete Dataset"; color: root.palette.danger; font.pixelSize: 13; font.bold: true }
+                                            MouseArea {
+                                                id: deleteDatasetMouse
+                                                anchors.fill: parent; hoverEnabled: true
+                                                enabled: root.selectedDatasetName && !root.isPoolDataset(root.selectedDatasetName) && !root.runningAction
+                                                onClicked: root.requestAction("destroy-dataset", "Delete dataset?", "Permanently delete " + root.selectedDatasetName + " and its contents? This cannot be undone. Children and snapshots must be removed separately.")
+                                            }
+                                        }
                                     }
                                 }
 
                                 Rectangle {
                                     width: parent.width
-                                    height: parent.height - 292 - 10
+                                    height: parent.height - 340 - 10
                                     radius: 8
                                     color: root.palette.panelBackground
                                     border.width: 1
@@ -2508,8 +2535,8 @@ ShellRoot {
 
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 360
-                    height: root.pendingActionId === "create-snapshot" ? 214 : 190
+                    width: root.pendingActionId === "destroy-dataset" ? 480 : 360
+                    height: root.pendingActionId === "destroy-dataset" ? 260 : root.pendingActionId === "create-snapshot" ? 214 : 190
                     radius: 8
                     color: root.palette.cardBackground
                     border.width: 1
@@ -2535,6 +2562,19 @@ ShellRoot {
                             wrapMode: Text.WordWrap
                         }
 
+                        Rectangle {
+                            visible: root.pendingActionId === "destroy-dataset"
+                            width: parent.width; height: visible ? 40 : 0; radius: 6
+                            color: root.palette.panelBackground; border.color: root.palette.frameBorder
+                            TextInput {
+                                anchors.fill: parent; anchors.margins: 10
+                                color: root.palette.primaryText; font.pixelSize: 13; clip: true
+                                text: root.deleteDatasetConfirmation
+                                onTextEdited: root.deleteDatasetConfirmation = text
+                                Text { visible: !parent.text.length; text: "Type the full dataset name to confirm"; color: root.palette.mutedText }
+                            }
+                        }
+
                         Row {
                             spacing: 10
 
@@ -2545,6 +2585,7 @@ ShellRoot {
                                 color: confirmMouse.containsMouse ? root.palette.cardHover : Qt.alpha(root.palette.warning, 0.12)
                                 border.width: 1
                                 border.color: root.palette.warning
+                                opacity: root.pendingActionId !== "destroy-dataset" || root.deleteDatasetConfirmation === root.pendingDatasetName ? 1 : 0.45
 
                                 Text {
                                     anchors.centerIn: parent
@@ -2559,6 +2600,7 @@ ShellRoot {
 
                                     anchors.fill: parent
                                     hoverEnabled: true
+                                    enabled: root.pendingActionId !== "destroy-dataset" || root.deleteDatasetConfirmation === root.pendingDatasetName
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.confirmPendingAction()
                                 }

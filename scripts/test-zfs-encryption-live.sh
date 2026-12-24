@@ -43,4 +43,24 @@ if grep -q 'incorrect-passphrase' "$test_root/wrong"; then exit 1; fi
 printf 'testing-passphrase-123\n' | sh "$backend" unlock-dataset "$pool/secrets" | jq -e '.ok == true' >/dev/null
 [ "$(zfs get -H -o value keystatus "$pool/secrets")" = available ]
 [ "$(zfs get -H -o value mounted "$pool/secrets")" = yes ]
-printf '%s\n' 'Disposable ZFS encryption lifecycle passed.'
+if sh "$backend" destroy-dataset "$pool/secrets" wrong >"$test_root/confirmation"; then exit 1; fi
+jq -e '.ok == false and .message == "Dataset confirmation did not match."' "$test_root/confirmation" >/dev/null
+if sh "$backend" destroy-dataset "$pool" "$pool" >"$test_root/pool-error"; then exit 1; fi
+jq -e '.ok == false' "$test_root/pool-error" >/dev/null
+mdo zfs create "$pool/boot"
+mdo zpool set "bootfs=$pool/boot" "$pool"
+if sh "$backend" destroy-dataset "$pool/boot" "$pool/boot" >"$test_root/boot-error"; then exit 1; fi
+jq -e '.ok == false and .message == "The pool\u0027s boot dataset cannot be deleted here."' "$test_root/boot-error" >/dev/null
+if sh "$backend" destroy-dataset "$pool/secrets" "$pool/secrets" >"$test_root/child-delete-error"; then exit 1; fi
+jq -e '.ok == false and .message == "Dataset has children or snapshots."' "$test_root/child-delete-error" >/dev/null
+sh "$backend" destroy-dataset "$pool/secrets/child" "$pool/secrets/child" | jq -e '.ok == true' >/dev/null
+mdo zfs snapshot "$pool/secrets@keep"
+if sh "$backend" destroy-dataset "$pool/secrets" "$pool/secrets" >"$test_root/snapshot-error"; then exit 1; fi
+jq -e '.ok == false and .message == "Dataset has children or snapshots."' "$test_root/snapshot-error" >/dev/null
+mdo zfs destroy "$pool/secrets@keep"
+sh "$backend" destroy-dataset "$pool/secrets" "$pool/secrets" | jq -e '.ok == true' >/dev/null
+if zfs list -H -o name "$pool/secrets" >/dev/null 2>&1; then exit 1; fi
+mdo zfs create -V 16M "$pool/testvolume"
+sh "$backend" destroy-dataset "$pool/testvolume" "$pool/testvolume" | jq -e '.ok == true' >/dev/null
+if zfs list -H -o name "$pool/testvolume" >/dev/null 2>&1; then exit 1; fi
+printf '%s\n' 'Disposable ZFS encryption and dataset deletion tests passed.'

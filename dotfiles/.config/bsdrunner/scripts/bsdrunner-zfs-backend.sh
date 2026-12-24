@@ -526,6 +526,64 @@ do_lock_dataset() {
     emit_action_result true "Locked ${dataset}." "The encryption key is unloaded."
 }
 
+do_destroy_dataset() {
+    dataset="$1" confirmation="$2"
+    if ! printf '%s\n' "$dataset" | LC_ALL=C grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9_.:%-]+)+$'; then
+        emit_action_result false "Invalid dataset name." "Select a child dataset; pool roots cannot be deleted here."
+        exit 1
+    fi
+    [ "$confirmation" = "$dataset" ] || {
+        emit_action_result false "Dataset confirmation did not match." "Type the full dataset name exactly."
+        exit 1
+    }
+    case "$dataset" in */ROOT|*/ROOT/*) emit_action_result false "Boot environment datasets cannot be deleted here." "Use the boot environment manager."; exit 1 ;; esac
+    bootfs="$(zpool get -H -o value bootfs "${dataset%%/*}" 2>/dev/null)" || {
+        emit_action_result false "Unable to inspect the pool's boot dataset." "Nothing was deleted."; exit 1
+    }
+    case "$bootfs" in "$dataset"|"$dataset"/*) emit_action_result false "The pool's boot dataset cannot be deleted here." "Nothing was deleted."; exit 1 ;; esac
+    type="$(zfs get -H -o value type "$dataset" 2>/dev/null || true)"
+    case "$type" in filesystem|volume) ;; *) emit_action_result false "Dataset was not found." "$dataset"; exit 1 ;; esac
+    mounts="$(mount -p 2>/dev/null)" || { emit_action_result false "Unable to inspect mounted filesystems." "Nothing was deleted."; exit 1; }
+    if [ "$type" = filesystem ]; then
+        mountpoint="$(zfs get -H -o value mountpoint "$dataset" 2>/dev/null || true)"
+        [ -n "$mountpoint" ] || { emit_action_result false "Unable to inspect dataset mountpoint." "Nothing was deleted."; exit 1; }
+        case "$mountpoint" in /|/usr|/var|/home|/boot|"$HOME") emit_action_result false "System or current home datasets cannot be deleted here." "Nothing was deleted."; exit 1 ;; esac
+        case "$HOME/" in "$mountpoint"/*) emit_action_result false "A dataset containing the current home cannot be deleted here." "Nothing was deleted."; exit 1 ;; esac
+        active_mount="$(printf '%s\n' "$mounts" | awk -v name="$dataset" '$1 == name {print $2; exit}')"
+        case "$active_mount" in /|/usr|/var|/home|/boot|"$HOME") emit_action_result false "System or current home datasets cannot be deleted here." "Nothing was deleted."; exit 1 ;; esac
+        if [ -n "$active_mount" ]; then
+            case "$HOME/" in "$active_mount"/*) emit_action_result false "A dataset containing the current home cannot be deleted here." "Nothing was deleted."; exit 1 ;; esac
+        fi
+    else
+        swaps="$(swapinfo -k 2>/dev/null)" || { emit_action_result false "Unable to inspect swap devices." "Nothing was deleted."; exit 1; }
+        if printf '%s\n' "$swaps" | awk -v device="/dev/zvol/$dataset" '$1 == device { found=1 } END { exit !found }' ||
+           printf '%s\n' "$mounts" | awk -v device="/dev/zvol/$dataset" '$1 == device { found=1 } END { exit !found }'; then
+            emit_action_result false "This volume is in use." "Unmount it or disable swap before deleting it."
+            exit 1
+        fi
+    fi
+    dependents="$(zfs list -H -r -t filesystem,volume,snapshot -o name "$dataset" 2>/dev/null)" || {
+        emit_action_result false "Unable to inspect dataset dependencies." "Nothing was deleted."
+        exit 1
+    }
+    if printf '%s\n' "$dependents" | awk -v root="$dataset" 'NF && $0 != root { found=1 } END { exit !found }'; then
+        emit_action_result false "Dataset has children or snapshots." "Remove or move its dependents separately before deleting it. Nothing was deleted."
+        exit 1
+    fi
+    if ! preview="$(run_privileged zfs destroy -nv "$dataset" 2>&1)"; then
+        emit_action_result false "Dataset cannot be deleted." "$preview"
+        exit 1
+    fi
+    if output="$(run_privileged zfs destroy "$dataset" 2>&1)"; then
+        write_last_result warning "Deleted dataset ${dataset}."
+        emit_action_result true "Deleted dataset ${dataset}." "$output"
+    else
+        write_last_result error "Unable to delete dataset."
+        emit_action_result false "Unable to delete dataset." "$output"
+        exit 1
+    fi
+}
+
 do_destroy_snapshot() {
     snapshot_name="$1"
     valid_snapshot "$snapshot_name" || {
@@ -573,6 +631,7 @@ case "$action" in
     create-encrypted-dataset) do_create_encrypted_dataset "${2:-}" "${3:-}" "${4:-}" ;;
     unlock-dataset) do_unlock_dataset "${2:-}" ;;
     lock-dataset) do_lock_dataset "${2:-}" ;;
+    destroy-dataset) do_destroy_dataset "${2:-}" "${3:-}" ;;
     destroy-snapshot)
         do_destroy_snapshot "${2:-}"
         ;;

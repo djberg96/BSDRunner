@@ -14,6 +14,7 @@ The first version shows:
 - filesystem and volume datasets
 - selected dataset details, including native ZFS encryption status and key metadata
 - create a child filesystem dataset under the selected parent
+- delete a selected filesystem or volume after typing its full name
 - recent snapshots
 - create snapshot for the selected dataset
 - optionally create snapshots recursively from the confirmation prompt
@@ -39,6 +40,13 @@ created automatically by `zfs create -p`.
 Supported creation-time properties are `mountpoint`, `quota`, `reservation`,
 `compression`, `atime`, and `recordsize`. BSDRunner validates these before
 calling `zfs create`; it does not pass arbitrary property strings through.
+
+**Delete Dataset** requires the full dataset name in the confirmation dialog.
+It checks for child datasets and snapshots, checks system and home mountpoints,
+and runs a non-recursive ZFS dry run before deleting. It never uses forced or
+recursive deletion. Pool roots, boot-environment datasets, and mounted or swap
+volumes in use are rejected. Remove dependents separately only after reviewing
+them; deleting a dataset permanently removes its contents.
 
 Snapshot labels are optional. If left blank, BSDRunner creates a timestamped label such as `bsdrunner-20260601-143000`. Manual labels may contain letters, numbers, dots, underscores, and hyphens.
 
