@@ -20,9 +20,15 @@ created=yes
 export HOME="$test_root/home"
 mkdir -p "$HOME"
 backend="$repo_root/dotfiles/.config/bsdrunner/scripts/bsdrunner-zfs-backend.sh"
-printf 'testing-passphrase-123\n' | sh "$backend" create-encrypted-dataset "$pool" secrets | jq -e '.ok == true' >/dev/null
+if printf 'testing-passphrase-123\n' | sh "$backend" create-encrypted-dataset "$pool" badquota '0G' >"$test_root/badquota"; then exit 1; fi
+jq -e '.ok == false and .message == "Invalid maximum size."' "$test_root/badquota" >/dev/null
+if zfs list -H -o name "$pool/badquota" >/dev/null 2>&1; then exit 1; fi
+printf 'testing-passphrase-123\n' | sh "$backend" create-encrypted-dataset "$pool" secrets 32M | jq -e '.ok == true' >/dev/null
 [ "$(zfs get -H -o value encryption "$pool/secrets")" = aes-256-gcm ]
+[ "$(zfs get -H -p -o value quota "$pool/secrets")" = 33554432 ]
 [ "$(zfs get -H -o value mounted "$pool/secrets")" = yes ]
+printf 'testing-passphrase-123\n' | sh "$backend" create-encrypted-dataset "$pool" unlimited | jq -e '.ok == true' >/dev/null
+[ "$(zfs get -H -p -o value quota "$pool/unlimited")" = 0 ]
 mdo zfs create "$pool/secrets/child"
 if sh "$backend" lock-dataset "$pool/secrets" >"$test_root/child-error"; then exit 1; fi
 jq -e '.ok == false and .message == "A child dataset is still mounted."' "$test_root/child-error" >/dev/null

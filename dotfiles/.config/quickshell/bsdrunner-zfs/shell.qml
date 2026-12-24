@@ -24,6 +24,7 @@ ShellRoot {
     property bool datasetDialogOpen: false
     property string encryptionDialog: ""
     property string encryptedChildName: ""
+    property string encryptedQuota: ""
     property string statusTone: "info"
     property string statusMessage: "Loading ZFS status..."
     property string actionDetails: ""
@@ -285,6 +286,7 @@ ShellRoot {
         encryptionPassphrase.text = ""
         encryptionConfirmation.text = ""
         encryptedChildName = ""
+        encryptedQuota = ""
     }
 
     function encryptionInputValid() {
@@ -292,6 +294,7 @@ ShellRoot {
             /[\r\n]/.test(encryptionPassphrase.text)) return false
         return encryptionDialog !== "create" ||
                (encryptionPassphrase.text.length >= 8 && /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/.test(encryptedChildName) &&
+                (!encryptedQuota || (/^[0-9]+(\.[0-9]+)?[KMGTP]?[B]?$/i.test(encryptedQuota) && parseFloat(encryptedQuota) > 0)) &&
                 encryptionPassphrase.text === encryptionConfirmation.text)
     }
 
@@ -301,7 +304,7 @@ ShellRoot {
         activeActionLabel = encryptionDialog === "create" ? "Creating encrypted dataset" : "Unlocking dataset"
         activeActionArg1 = selectedDatasetName
         activeActionArg2 = encryptionDialog === "create" ? encryptedChildName : ""
-        activeActionArg3 = ""; activeActionArg4 = ""; activeActionArg5 = ""
+        activeActionArg3 = encryptionDialog === "create" ? encryptedQuota : ""; activeActionArg4 = ""; activeActionArg5 = ""
         activeActionArg6 = ""; activeActionArg7 = ""; activeActionArg8 = ""
         encryptionDialog = ""
         encryptionConfirmation.text = ""
@@ -496,6 +499,7 @@ ShellRoot {
             if (activeActionId === "create-encrypted-dataset") {
                 datasetToSelectAfterRefresh = activeActionArg1 + "/" + activeActionArg2
                 encryptedChildName = ""
+                encryptedQuota = ""
             }
             if (activeActionId === "create-dataset") {
                 datasetToSelectAfterRefresh = activeActionArg1 + "/" + activeActionArg2
@@ -2404,7 +2408,7 @@ ShellRoot {
 
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 520; height: root.encryptionDialog === "create" ? 370 : 260
+                    width: 520; height: root.encryptionDialog === "create" ? 440 : 260
                     radius: 8; color: root.palette.cardBackground
                     border.width: 1; border.color: root.palette.accent
                     Column {
@@ -2426,6 +2430,20 @@ ShellRoot {
                                 text: root.encryptedChildName; onTextEdited: root.encryptedChildName = text
                                 clip: true; font.pixelSize: 14
                                 Text { visible: !parent.text.length; text: "New dataset name"; color: root.palette.mutedText }
+                            }
+                        }
+                        Rectangle {
+                            visible: root.encryptionDialog === "create"; width: parent.width; height: visible ? 40 : 0
+                            radius: 6; color: root.palette.panelBackground; border.color: root.palette.frameBorder
+                            ToolTip.visible: quotaHover.hovered
+                            ToolTip.delay: 350
+                            ToolTip.text: "Optional quota, including snapshots and child datasets.\nThis does not reserve space; parent limits still apply."
+                            HoverHandler { id: quotaHover }
+                            TextInput {
+                                anchors.fill: parent; anchors.margins: 10; color: root.palette.primaryText
+                                text: root.encryptedQuota; onTextEdited: root.encryptedQuota = text
+                                clip: true; font.pixelSize: 14
+                                Text { visible: !parent.text.length; text: "Maximum size (optional, e.g. 50G)"; color: root.palette.mutedText }
                             }
                         }
                         Rectangle {
@@ -2459,7 +2477,8 @@ ShellRoot {
                             color: root.palette.warning
                             text: root.encryptionDialog === "create" && encryptionPassphrase.text.length > 0 && encryptionPassphrase.text.length < 8 ? "Use at least 8 characters." :
                                   root.encryptionDialog === "create" && encryptionConfirmation.text.length > 0 && encryptionPassphrase.text !== encryptionConfirmation.text ? "Passphrases do not match." :
-                                  root.encryptionDialog === "create" && root.encryptedChildName.length > 0 && !/^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/.test(root.encryptedChildName) ? "Use a single dataset name with letters, numbers, _, ., : or -." : ""
+                                  root.encryptionDialog === "create" && root.encryptedChildName.length > 0 && !/^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/.test(root.encryptedChildName) ? "Use a single dataset name with letters, numbers, _, ., : or -." :
+                                  root.encryptionDialog === "create" && root.encryptedQuota.length > 0 && (!/^[0-9]+(\.[0-9]+)?[KMGTP]?[B]?$/i.test(root.encryptedQuota) || parseFloat(root.encryptedQuota) <= 0) ? "Use a positive maximum size, such as 50G." : ""
                             visible: text.length > 0
                         }
                         Row {

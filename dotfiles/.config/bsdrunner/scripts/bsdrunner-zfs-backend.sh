@@ -426,12 +426,16 @@ do_create_dataset() {
 # Secrets arrive on stdin, which ZFS accepts for keylocation=prompt. Do not
 # capture or echo command output from these operations: it may contain input.
 do_create_encrypted_dataset() {
-    parent="$1" child="$2"
+    parent="$1" child="$2" quota="${3:-}"
     valid_dataset "$parent" && valid_dataset_child "$child" || {
         emit_action_result false "Invalid dataset name." "Choose an existing parent and a single child name."
         exit 1
     }
     case "$child" in */*) emit_action_result false "Invalid dataset name." "Use a single child name."; exit 1 ;; esac
+    if [ -n "$quota" ] && { ! printf '%s\n' "$quota" | LC_ALL=C grep -Eq '^[0-9]+([.][0-9]+)?[KkMmGgTtPp]?[Bb]?$' || ! printf '%s\n' "$quota" | awk '{ exit !($0 + 0 > 0) }'; }; then
+        emit_action_result false "Invalid maximum size." "Use a positive size such as 50G, or leave it blank."
+        exit 1
+    fi
     [ "$(zfs get -H -o value type "$parent" 2>/dev/null || true)" = filesystem ] || {
         emit_action_result false "Parent must be an existing filesystem dataset." ""; exit 1
     }
@@ -439,7 +443,9 @@ do_create_encrypted_dataset() {
     if zfs list -H -o name "$dataset" >/dev/null 2>&1; then
         emit_action_result false "Dataset already exists." "$dataset"; exit 1
     fi
-    if run_privileged zfs create -o encryption=aes-256-gcm -o keyformat=passphrase -o keylocation=prompt "$dataset" >/dev/null 2>&1; then
+    set -- zfs create -o encryption=aes-256-gcm -o keyformat=passphrase -o keylocation=prompt
+    [ -z "$quota" ] || set -- "$@" -o "quota=$quota"
+    if run_privileged "$@" "$dataset" >/dev/null 2>&1; then
         write_last_result success "Created encrypted dataset ${dataset}."
         emit_action_result true "Created encrypted dataset ${dataset}." "The key is loaded. Check mountpoint and filesystem permissions before use."
     else
@@ -564,7 +570,7 @@ case "$action" in
     create-dataset)
         do_create_dataset "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" "${9:-}"
         ;;
-    create-encrypted-dataset) do_create_encrypted_dataset "${2:-}" "${3:-}" ;;
+    create-encrypted-dataset) do_create_encrypted_dataset "${2:-}" "${3:-}" "${4:-}" ;;
     unlock-dataset) do_unlock_dataset "${2:-}" ;;
     lock-dataset) do_lock_dataset "${2:-}" ;;
     destroy-snapshot)

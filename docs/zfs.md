@@ -55,6 +55,9 @@ AES-256-GCM and a passphrase supplied through standard input. It creates a new
 encryption root; existing data and snapshots are not converted. Save the
 passphrase securely: it cannot be recovered. The new filesystem may require
 permission changes before a normal user can write to it.
+Optionally set a maximum size such as `50G`. This quota includes child
+datasets and snapshots; it does not reserve space, and parent quotas still
+apply. Leave it blank for no additional limit on the new dataset.
 
 Select a passphrase-based encryption root with `keylocation=prompt` to unlock
 or lock it. Unlock loads the key and mounts the selected filesystem when its
