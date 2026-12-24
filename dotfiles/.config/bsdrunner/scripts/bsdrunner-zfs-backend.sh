@@ -423,6 +423,103 @@ do_create_dataset() {
     fi
 }
 
+# Secrets arrive on stdin, which ZFS accepts for keylocation=prompt. Do not
+# capture or echo command output from these operations: it may contain input.
+do_create_encrypted_dataset() {
+    parent="$1" child="$2"
+    valid_dataset "$parent" && valid_dataset_child "$child" || {
+        emit_action_result false "Invalid dataset name." "Choose an existing parent and a single child name."
+        exit 1
+    }
+    case "$child" in */*) emit_action_result false "Invalid dataset name." "Use a single child name."; exit 1 ;; esac
+    [ "$(zfs get -H -o value type "$parent" 2>/dev/null || true)" = filesystem ] || {
+        emit_action_result false "Parent must be an existing filesystem dataset." ""; exit 1
+    }
+    dataset="${parent}/${child}"
+    if zfs list -H -o name "$dataset" >/dev/null 2>&1; then
+        emit_action_result false "Dataset already exists." "$dataset"; exit 1
+    fi
+    if run_privileged zfs create -o encryption=aes-256-gcm -o keyformat=passphrase -o keylocation=prompt "$dataset" >/dev/null 2>&1; then
+        write_last_result success "Created encrypted dataset ${dataset}."
+        emit_action_result true "Created encrypted dataset ${dataset}." "The key is loaded. Check mountpoint and filesystem permissions before use."
+    else
+        if zfs list -H -o name "$dataset" >/dev/null 2>&1; then
+            write_last_result warning "Dataset ${dataset} exists, but creation did not complete successfully."
+            emit_action_result false "Dataset exists, but creation did not complete successfully." "Inspect its encryption properties and mount status before retrying."
+        else
+            write_last_result error "Unable to create encrypted dataset."
+            emit_action_result false "Unable to create encrypted dataset." "Check the passphrase, permissions, parent, and pool status."
+        fi
+        exit 1
+    fi
+}
+
+check_encryption_root() {
+    dataset="$1"
+    valid_dataset "$dataset" || return 1
+    [ "$(zfs get -H -o value type "$dataset" 2>/dev/null || true)" = filesystem ] || return 1
+    [ "$(zfs get -H -o value encryptionroot "$dataset" 2>/dev/null || true)" = "$dataset" ] || return 1
+    [ "$(zfs get -H -o value keyformat "$dataset" 2>/dev/null || true)" = passphrase ] || return 1
+    [ "$(zfs get -H -o value keylocation "$dataset" 2>/dev/null || true)" = prompt ] || return 1
+}
+
+do_unlock_dataset() {
+    check_encryption_root "$1" || { emit_action_result false "Select a passphrase-based encryption root." "Only datasets with a prompt key location are supported."; exit 1; }
+    [ "$(zfs get -H -o value keystatus "$dataset" 2>/dev/null || true)" = unavailable ] || {
+        emit_action_result false "The encryption key is already loaded." ""; exit 1
+    }
+    if ! run_privileged zfs load-key "$dataset" >/dev/null 2>&1; then
+        emit_action_result false "Unable to unlock dataset." "Check the passphrase and permissions."; exit 1
+    fi
+    mountpoint="$(zfs get -H -o value mountpoint "$dataset" 2>/dev/null || true)"
+    canmount="$(zfs get -H -o value canmount "$dataset" 2>/dev/null || true)"
+    case "$mountpoint:$canmount" in
+        none:*|legacy:*|*:off) ;;
+        *) if ! run_privileged zfs mount "$dataset" >/dev/null 2>&1; then
+            write_last_result warning "Key loaded for ${dataset}, but mounting failed."
+            emit_action_result false "Key loaded, but mounting failed." "The key remains loaded; check the mountpoint and permissions."
+            exit 1
+        fi ;;
+    esac
+    write_last_result success "Unlocked ${dataset}."
+    emit_action_result true "Unlocked ${dataset}." "The key is loaded. Separately mounted child datasets may need to be mounted."
+}
+
+do_lock_dataset() {
+    check_encryption_root "$1" || { emit_action_result false "Select a passphrase-based encryption root." "Only datasets with a prompt key location are supported."; exit 1; }
+    [ "$(zfs get -H -o value keystatus "$dataset" 2>/dev/null || true)" = available ] || {
+        emit_action_result false "The encryption key is already unloaded." ""; exit 1
+    }
+    mountpoint="$(zfs get -H -o value mountpoint "$dataset" 2>/dev/null || true)"
+    case "$mountpoint" in
+        /|/usr|/var|/home|"$HOME") emit_action_result false "Cannot lock a system or current home dataset here." "Use a recovery environment for system datasets."; exit 1 ;;
+    esac
+    case "$HOME/" in "$mountpoint"/*) emit_action_result false "Cannot lock a dataset containing the current home." "Use a recovery environment."; exit 1 ;; esac
+    descendants="$(zfs list -H -r -t filesystem -o name,mounted "$dataset" 2>/dev/null)" || {
+        emit_action_result false "Unable to inspect child datasets." "No datasets were unmounted."
+        exit 1
+    }
+    if printf '%s\n' "$descendants" | awk -F '\t' -v root="$dataset" '$1 != root && $2 == "yes" { found=1 } END { exit !found }'; then
+        emit_action_result false "A child dataset is still mounted." "Unmount child datasets before locking this encryption root."
+        exit 1
+    fi
+    was_mounted="$(zfs get -H -o value mounted "$dataset" 2>/dev/null || true)"
+    if [ "$was_mounted" = yes ] && ! run_privileged zfs unmount "$dataset" >/dev/null 2>&1; then
+        emit_action_result false "Unable to unmount dataset." "Close files and applications using it; no forced unmount was attempted."
+        exit 1
+    fi
+    if ! run_privileged zfs unload-key "$dataset" >/dev/null 2>&1; then
+        if [ "$was_mounted" = yes ] && ! run_privileged zfs mount "$dataset" >/dev/null 2>&1; then
+            emit_action_result false "Key remains loaded and remount failed." "The dataset is unmounted; check its mountpoint and any dependent datasets."
+        else
+            emit_action_result false "Unable to unload the key." "The key remains loaded; check dependent datasets and open volumes."
+        fi
+        exit 1
+    fi
+    write_last_result success "Locked ${dataset}."
+    emit_action_result true "Locked ${dataset}." "The encryption key is unloaded."
+}
+
 do_destroy_snapshot() {
     snapshot_name="$1"
     valid_snapshot "$snapshot_name" || {
@@ -467,6 +564,9 @@ case "$action" in
     create-dataset)
         do_create_dataset "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" "${9:-}"
         ;;
+    create-encrypted-dataset) do_create_encrypted_dataset "${2:-}" "${3:-}" ;;
+    unlock-dataset) do_unlock_dataset "${2:-}" ;;
+    lock-dataset) do_lock_dataset "${2:-}" ;;
     destroy-snapshot)
         do_destroy_snapshot "${2:-}"
         ;;

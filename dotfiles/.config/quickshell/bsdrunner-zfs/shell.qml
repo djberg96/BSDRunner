@@ -19,7 +19,10 @@ ShellRoot {
     readonly property var datasetRecordsizeOptions: ["inherit", "16K", "32K", "64K", "128K", "1M"]
     property bool loading: false
     property bool runningAction: false
+    property bool preserveActionFeedback: false
     property bool datasetDialogOpen: false
+    property string encryptionDialog: ""
+    property string encryptedChildName: ""
     property string statusTone: "info"
     property string statusMessage: "Loading ZFS status..."
     property string actionDetails: ""
@@ -270,6 +273,40 @@ ShellRoot {
         return (dataset.keystatus || "").toLowerCase() === "available" ? "success" : "warning"
     }
 
+    function canManageKey() {
+        return selectedDataset && selectedDataset.type === "filesystem" && selectedDataset.encryptionroot === selectedDataset.name &&
+               selectedDataset.keyformat === "passphrase" && selectedDataset.keylocation === "prompt" &&
+               (selectedDataset.keystatus === "available" || selectedDataset.keystatus === "unavailable")
+    }
+
+    function closeEncryptionDialog() {
+        encryptionDialog = ""
+        encryptionPassphrase.text = ""
+        encryptionConfirmation.text = ""
+        encryptedChildName = ""
+    }
+
+    function encryptionInputValid() {
+        if (runningAction || !selectedDataset || encryptionPassphrase.text.length === 0 ||
+            /[\r\n]/.test(encryptionPassphrase.text)) return false
+        return encryptionDialog !== "create" ||
+               (encryptionPassphrase.text.length >= 8 && /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/.test(encryptedChildName) &&
+                encryptionPassphrase.text === encryptionConfirmation.text)
+    }
+
+    function startEncryptionAction() {
+        if (!encryptionInputValid()) return
+        activeActionId = encryptionDialog === "create" ? "create-encrypted-dataset" : "unlock-dataset"
+        activeActionLabel = encryptionDialog === "create" ? "Creating encrypted dataset" : "Unlocking dataset"
+        activeActionArg1 = selectedDatasetName
+        activeActionArg2 = encryptionDialog === "create" ? encryptedChildName : ""
+        activeActionArg3 = ""; activeActionArg4 = ""; activeActionArg5 = ""
+        activeActionArg6 = ""; activeActionArg7 = ""; activeActionArg8 = ""
+        encryptionDialog = ""
+        encryptionConfirmation.text = ""
+        runActionProcess()
+    }
+
     function selectedSnapshotDetail() {
         if (!selectedSnapshot)
             return "Select a snapshot for rollback or deletion."
@@ -340,6 +377,10 @@ ShellRoot {
             activeActionArg6 = datasetCompression
             activeActionArg7 = datasetAtime
             activeActionArg8 = datasetRecordsize
+        } else if (pendingActionId === "lock-dataset") {
+            activeActionArg1 = selectedDatasetName
+            activeActionArg2 = ""; activeActionArg3 = ""; activeActionArg4 = ""
+            activeActionArg5 = ""; activeActionArg6 = ""; activeActionArg7 = ""; activeActionArg8 = ""
         } else {
             activeActionArg1 = selectedSnapshotName
             activeActionArg2 = ""
@@ -419,8 +460,11 @@ ShellRoot {
         lastResultTone = payload.last_result ? payload.last_result.tone || "info" : "info"
         lastResultMessage = payload.last_result ? payload.last_result.message || payload.message : payload.message
         lastResultTimestamp = payload.last_result ? payload.last_result.timestamp || "" : ""
-        statusTone = lastResultTone
-        statusMessage = payload.message || "Loaded ZFS status."
+        if (!preserveActionFeedback) {
+            statusTone = lastResultTone
+            statusMessage = payload.message || "Loaded ZFS status."
+        }
+        preserveActionFeedback = false
 
         if (datasetToSelectAfterRefresh.length > 0 && findByName(datasets, datasetToSelectAfterRefresh)) {
             selectedDatasetName = datasetToSelectAfterRefresh
@@ -443,11 +487,15 @@ ShellRoot {
         }
 
         if (payload && payload.ok && exitCode === 0) {
-            statusTone = (activeActionId === "create-snapshot" || activeActionId === "create-dataset") ? "success" : "warning"
+            statusTone = (activeActionId === "create-snapshot" || activeActionId === "create-dataset" || activeActionId === "create-encrypted-dataset" || activeActionId === "unlock-dataset" || activeActionId === "lock-dataset") ? "success" : "warning"
             statusMessage = payload.message || "ZFS action completed."
             actionDetails = payload.details || ""
             if (activeActionId === "create-snapshot")
                 snapshotName = ""
+            if (activeActionId === "create-encrypted-dataset") {
+                datasetToSelectAfterRefresh = activeActionArg1 + "/" + activeActionArg2
+                encryptedChildName = ""
+            }
             if (activeActionId === "create-dataset") {
                 datasetToSelectAfterRefresh = activeActionArg1 + "/" + activeActionArg2
                 datasetChildName = ""
@@ -475,6 +523,7 @@ ShellRoot {
         activeActionArg7 = ""
         activeActionArg8 = ""
         activeActionLabel = ""
+        preserveActionFeedback = true
         refreshSnapshot()
     }
 
@@ -513,6 +562,13 @@ ShellRoot {
         property var controller: root
 
         command: ["sh", themeLoader.homeDir + "/.config/bsdrunner/scripts/bsdrunner-zfs-backend.sh", root.activeActionId, root.activeActionArg1, root.activeActionArg2, root.activeActionArg3, root.activeActionArg4, root.activeActionArg5, root.activeActionArg6, root.activeActionArg7, root.activeActionArg8]
+        stdinEnabled: true
+        onStarted: {
+            if (root.activeActionId === "create-encrypted-dataset" || root.activeActionId === "unlock-dataset") {
+                actionProcess.write(encryptionPassphrase.text + "\n")
+                encryptionPassphrase.text = ""
+            }
+        }
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
@@ -530,6 +586,7 @@ ShellRoot {
             }
         }
         onExited: function (exitCode, exitStatus) {
+            encryptionPassphrase.text = ""
             actionProcess.controller.actionExitCode = exitCode
             actionProcess.controller.actionExited = true
             actionProcess.controller.maybeFinalizeAction()
@@ -1190,7 +1247,7 @@ ShellRoot {
 
                                 Rectangle {
                                     width: parent.width
-                                    height: 196
+                                    height: 292
                                     radius: 8
                                     color: root.palette.panelBackground
                                     border.width: 1
@@ -1256,6 +1313,38 @@ ShellRoot {
                                         }
 
                                         Rectangle {
+                                            width: parent.width; height: 40; radius: 8
+                                            color: newEncryptedMouse.containsMouse ? root.palette.cardHover : root.palette.cardBackground
+                                            border.width: 1; border.color: root.palette.accent
+                                            opacity: root.selectedDatasetCanHaveChildren() && !root.runningAction ? 1 : 0.45
+                                            Text { anchors.centerIn: parent; text: "New Encrypted Dataset"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
+                                            MouseArea {
+                                                id: newEncryptedMouse
+                                                anchors.fill: parent; hoverEnabled: true
+                                                enabled: root.selectedDatasetCanHaveChildren() && !root.runningAction
+                                                onClicked: { root.closeEncryptionDialog(); root.encryptionDialog = "create" }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            width: parent.width; height: 40; radius: 8
+                                            color: keyActionMouse.containsMouse ? root.palette.cardHover : root.palette.cardBackground
+                                            border.width: 1; border.color: root.palette.accent
+                                            opacity: root.canManageKey() && !root.runningAction ? 1 : 0.45
+                                            Text { anchors.centerIn: parent; text: root.selectedDataset && root.selectedDataset.keystatus === "available" ? "Lock Dataset" : "Unlock Dataset"; color: root.palette.accent; font.pixelSize: 13; font.bold: true }
+                                            MouseArea {
+                                                id: keyActionMouse
+                                                anchors.fill: parent; hoverEnabled: true
+                                                enabled: root.canManageKey() && !root.runningAction
+                                                onClicked: {
+                                                    if (root.selectedDataset.keystatus === "available")
+                                                        root.requestAction("lock-dataset", "Lock dataset", "Unmount " + root.selectedDatasetName + " and unload its key? Close files and applications first.")
+                                                    else { root.closeEncryptionDialog(); root.encryptionDialog = "unlock" }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
                                             width: parent.width
                                             height: 40
                                             radius: 8
@@ -1287,7 +1376,7 @@ ShellRoot {
 
                                 Rectangle {
                                     width: parent.width
-                                    height: parent.height - 196 - 10
+                                    height: parent.height - 292 - 10
                                     radius: 8
                                     color: root.palette.panelBackground
                                     border.width: 1
@@ -2279,6 +2368,91 @@ ShellRoot {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.datasetDialogOpen = false
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                visible: root.encryptionDialog.length > 0
+                anchors.fill: parent
+                color: Qt.rgba(0, 0, 0, 0.55)
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 520; height: root.encryptionDialog === "create" ? 370 : 260
+                    radius: 8; color: root.palette.cardBackground
+                    border.width: 1; border.color: root.palette.accent
+                    Column {
+                        anchors.fill: parent; anchors.margins: 18; spacing: 10
+                        Text {
+                            text: root.encryptionDialog === "create" ? "Create Encrypted Dataset" : "Unlock Dataset"
+                            color: root.palette.primaryText; font.pixelSize: 22; font.bold: true
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.WordWrap
+                            text: root.encryptionDialog === "create" ? "Parent: " + root.selectedDatasetName + "\nExisting files and snapshots are not encrypted. Save the passphrase securely; it cannot be recovered." : "Unlock " + root.selectedDatasetName + ". The dataset will be mounted when possible."
+                            color: root.palette.secondaryText; font.pixelSize: 12
+                        }
+                        Rectangle {
+                            visible: root.encryptionDialog === "create"; width: parent.width; height: visible ? 40 : 0
+                            radius: 6; color: root.palette.panelBackground; border.color: root.palette.frameBorder
+                            TextInput {
+                                anchors.fill: parent; anchors.margins: 10; color: root.palette.primaryText
+                                text: root.encryptedChildName; onTextEdited: root.encryptedChildName = text
+                                clip: true; font.pixelSize: 14
+                                Text { visible: !parent.text.length; text: "New dataset name"; color: root.palette.mutedText }
+                            }
+                        }
+                        Rectangle {
+                            width: parent.width; height: 40; radius: 6; color: root.palette.panelBackground; border.color: root.palette.frameBorder
+                            TextInput {
+                                id: encryptionPassphrase
+                                anchors.fill: parent; anchors.margins: 10; color: root.palette.primaryText
+                                echoMode: TextInput.Password; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                                clip: true; font.pixelSize: 14
+                                Text { visible: !parent.text.length; text: root.encryptionDialog === "create" ? "Strong passphrase (at least 8 characters)" : "Passphrase"; color: root.palette.mutedText }
+                            }
+                        }
+                        Rectangle {
+                            visible: root.encryptionDialog === "create"; width: parent.width; height: visible ? 40 : 0
+                            radius: 6; color: root.palette.panelBackground; border.color: root.palette.frameBorder
+                            TextInput {
+                                id: encryptionConfirmation
+                                anchors.fill: parent; anchors.margins: 10; color: root.palette.primaryText
+                                echoMode: TextInput.Password; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                                clip: true; font.pixelSize: 14
+                                Text { visible: !parent.text.length; text: "Repeat passphrase"; color: root.palette.mutedText }
+                            }
+                        }
+                        Text {
+                            visible: root.encryptionDialog === "create"; width: parent.width; wrapMode: Text.WordWrap
+                            text: "The new dataset may require permission changes before your user can write to it."
+                            color: root.palette.mutedText; font.pixelSize: 11
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 11
+                            color: root.palette.warning
+                            text: root.encryptionDialog === "create" && encryptionPassphrase.text.length > 0 && encryptionPassphrase.text.length < 8 ? "Use at least 8 characters." :
+                                  root.encryptionDialog === "create" && encryptionConfirmation.text.length > 0 && encryptionPassphrase.text !== encryptionConfirmation.text ? "Passphrases do not match." :
+                                  root.encryptionDialog === "create" && root.encryptedChildName.length > 0 && !/^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/.test(root.encryptedChildName) ? "Use a single dataset name with letters, numbers, _, ., : or -." : ""
+                            visible: text.length > 0
+                        }
+                        Row {
+                            spacing: 10
+                            Rectangle {
+                                width: 150; height: 40; radius: 7; color: root.palette.panelBackground
+                                border.color: root.palette.accent
+                                opacity: root.encryptionInputValid() ? 1 : 0.45
+                                Text { anchors.centerIn: parent; text: root.encryptionDialog === "create" ? "Create" : "Unlock"; color: root.palette.accent; font.bold: true }
+                                MouseArea { anchors.fill: parent; enabled: root.encryptionInputValid(); onClicked: root.startEncryptionAction() }
+                            }
+                            Rectangle {
+                                width: 150; height: 40; radius: 7; color: root.palette.panelBackground
+                                border.color: root.palette.frameBorder
+                                Text { anchors.centerIn: parent; text: "Cancel"; color: root.palette.secondaryText }
+                                MouseArea { anchors.fill: parent; onClicked: root.closeEncryptionDialog() }
                             }
                         }
                     }

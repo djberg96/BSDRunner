@@ -50,4 +50,33 @@ switches to snapshot creation and snapshot actions. Selecting a dataset returns
 the right rail to dataset management. Rollback and destroy remain
 confirmation-gated because they can discard work or remove recovery points.
 
-Dataset encryption status is read-only. BSDRunner shows ZFS properties such as `encryption`, `keystatus`, `keyformat`, `keylocation`, `encryptionroot`, and `pbkdf2iters`, but it does not create encrypted datasets, change keys, load keys, unload keys, or migrate existing data.
+The **New Encrypted Dataset** control creates a single child dataset with
+AES-256-GCM and a passphrase supplied through standard input. It creates a new
+encryption root; existing data and snapshots are not converted. Save the
+passphrase securely: it cannot be recovered. The new filesystem may require
+permission changes before a normal user can write to it.
+
+Select a passphrase-based encryption root with `keylocation=prompt` to unlock
+or lock it. Unlock loads the key and mounts the selected filesystem when its
+mountpoint and `canmount` permit it; child filesystems are not automatically
+mounted. Lock unmounts the selected filesystem without force and unloads the
+key. Mounted descendants must be unmounted first; active system and home
+datasets are excluded. If an unload fails after unmounting, BSDRunner attempts
+to remount the filesystem and reports the result. A loaded key can make all
+datasets inheriting it accessible, even when individual filesystems are not
+mounted. `none`, `legacy`, and `canmount=off` filesystems require their normal
+separate mount management.
+
+BSDRunner displays `encryption`, `keystatus`, `keyformat`, `keylocation`,
+`encryptionroot`, and `pbkdf2iters`. It does not change keys, automatically
+unlock at boot, migrate existing data, or securely erase old plaintext copies.
+Encryption does not protect an unlocked dataset from a process that can read
+it, and dataset names and some metadata remain visible. Backups and snapshots
+made before encryption must be protected separately.
+
+On a FreeBSD test machine with `mdo`, this optional integration test creates
+and removes a disposable file-backed pool in `/tmp`:
+
+```sh
+sh scripts/test-zfs-encryption-live.sh
+```
