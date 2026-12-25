@@ -71,6 +71,28 @@ BSDRUNNER_SESSION_TEST_MESSAGE=third \
     sh "$session_helper" BSDRunner >"$visible_output" 2>&1
 [ "$(cat "$test_home/theme-applied")" = weyland ] || fail "legacy environment theme was not prepared"
 
+# Exercise the real preparation helper with a previous desktop theme, rather
+# than only checking that the session passes an argument to a stub.
+runner="$test_home/.config/bsdrunner"
+mkdir -p "$runner/base" "$runner/themes/jinteki/wallpapers" "$test_home/.config/waybar/scripts"
+for base in kitty.conf waybar.css waybar-config; do
+    printf 'base fixture\n' >"$runner/base/$base"
+done
+for asset in kitty.conf waybar.css rofi.rasi; do
+    cp "$repo_root/dotfiles/.config/bsdrunner/themes/jinteki/$asset" "$runner/themes/jinteki/$asset"
+done
+: >"$runner/themes/jinteki/wallpapers/jinteki_wallpaper4.jpg"
+cp "$repo_root/dotfiles/.config/bsdrunner/scripts/bsdrunner-apply-theme.sh" "$theme_helper"
+printf '#!/bin/sh\nexit 0\n' >"$runner/scripts/bsdrunner-apply-firefox-theme.sh"
+printf 'haas-bioroid\n' >"$runner/current-theme"
+HOME="$test_home" XDG_STATE_HOME="$state_home" BSDRUNNER_SESSION_TEST_MESSAGE=prepared \
+    sh "$session_helper" BSDRunner jinteki >"$visible_output" 2>&1
+[ "$(cat "$runner/current-theme")" = jinteki ] || fail "login did not replace the previous desktop theme"
+[ "$(cat "$runner/current-wallpaper")" = "$runner/themes/jinteki/wallpapers/jinteki_wallpaper4.jpg" ] || \
+    fail "login did not select the new theme's wallpaper"
+grep -Fq 'Prepared BSDRunner theme: jinteki' "$state_home/bsdrunner/session.log" || \
+    fail "real theme preparation did not complete"
+
 mode="$(stat -f '%Lp' "$state_home/bsdrunner/session.log" 2>/dev/null || stat -c '%a' "$state_home/bsdrunner/session.log")"
 [ "$mode" = 600 ] || fail "session log permissions are not private"
 
