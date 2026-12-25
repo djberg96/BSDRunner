@@ -28,7 +28,9 @@ ShellRoot {
     property bool loading: false
     property bool showHidden: false
     property var entries: []
-    property var shortcuts: []
+    property var baseShortcuts: []
+    property var discoveredShortcuts: []
+    readonly property var shortcuts: discoveredShortcuts.length > 0 ? discoveredShortcuts : baseShortcuts
     property var recentPaths: []
     property string selectedPath: ""
     property string transferPath: ""
@@ -996,7 +998,9 @@ ShellRoot {
             parentPathRef = payload.parent_token || parentPath
             pathInputText = currentPath
             entries = payload.entries || []
-            shortcuts = payload.shortcuts || []
+            baseShortcuts = payload.shortcuts || []
+            if (!shortcutProcess.running)
+                shortcutProcess.running = true
             rememberPath(currentPath)
             statusTone = refreshActionMessage.length > 0 ? "success" : "info"
             statusMessage = refreshActionMessage || payload.message || "Loaded " + currentPath
@@ -1201,6 +1205,24 @@ ShellRoot {
             snapshotProcess.controller.snapshotExitCode = exitCode
             snapshotProcess.controller.snapshotExited = true
             snapshotProcess.controller.maybeFinalizeSnapshot()
+        }
+    }
+
+    Process {
+        id: shortcutProcess
+
+        command: ["sh", root.backendScript, "shortcuts"]
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    var payload = JSON.parse(this.text || "{}")
+                    if (payload.ok && Array.isArray(payload.shortcuts))
+                        root.discoveredShortcuts = payload.shortcuts
+                } catch (error) {
+                    // Keep the default and last successfully discovered shortcuts.
+                }
+            }
         }
     }
 

@@ -198,6 +198,11 @@ The file context menu also has **GPG → Encrypt, Decrypt, Sign, Verify**. Encry
 uses a recipient already in your GPG keyring; Sign creates a detached `.sig`
 using your default signing key. To verify a detached signature, keep its
 original beside it with the same name before the `.sig` or `.asc` suffix.
+
+Files loads custom places and mounted-media shortcuts in the background so a
+slow network share does not delay an unrelated folder listing. A shortcut may
+appear later if its filesystem is slow. Opening an unavailable network folder
+can still wait for the operating system to respond.
 Verification reports the signing fingerprint and GPG's trust assessment.
 Decrypt asks for an output name; existing outputs are never overwritten.
 Install GnuPG and a graphical pinentry, and configure the necessary keys first.

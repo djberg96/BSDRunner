@@ -25,6 +25,15 @@ token="$(printf '%s' "$snapshot" | jq -r '.entries[] | select(.name == "folder")
 sh "$backend" snapshot "$token" | jq -e '.ok and (.entries | length == 0)' >/dev/null
 printf 'File backend snapshot tests passed.\n'
 
+# A slow media scan must not delay a local folder snapshot.
+sed 's/^add_media_shortcuts() {$/add_media_shortcuts() { sleep 3;/' "$backend" > "$test_dir/slow-backend.sh"
+timeout 2 sh "$test_dir/slow-backend.sh" snapshot "$HOME/files" | jq -e '.ok' >/dev/null
+mkdir -p "$HOME/custom-place"
+printf '%s\n' "$HOME/custom-place" > "$test_dir/places"
+BSDRUNNER_FILES_PLACES="$test_dir/places" sh "$backend" shortcuts | jq -e \
+    --arg path "$HOME/custom-place" '.ok and any(.shortcuts[]; .path == $path)' >/dev/null
+printf 'File shortcut isolation tests passed.\n'
+
 mkdir -p "$HOME/destination" "$HOME/other"
 printf 'original' > "$HOME/files/source"
 printf 'nested' > "$HOME/files/folder/child"

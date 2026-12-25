@@ -425,6 +425,41 @@ add_custom_shortcuts() {
     done < "$places_file"
 }
 
+add_default_shortcuts() {
+    add_shortcut "Home" "$HOME"
+    add_shortcut "Desktop" "$HOME/Desktop"
+    add_shortcut "Downloads" "$HOME/Downloads"
+    add_shortcut "Documents" "$HOME/Documents"
+    add_shortcut "Pictures" "$HOME/Pictures"
+    mkdir -p "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
+    add_shortcut "Trash" "$HOME/.local/share/Trash/files"
+}
+
+print_shortcuts() {
+    first=true
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if [ "$first" = true ]; then
+            first=false
+        else
+            printf ','
+        fi
+        printf '%s' "$line"
+    done < "$shortcut_tmp"
+}
+
+discover_shortcuts() {
+    shortcut_tmp="${TMPDIR:-/tmp}/bsdrunner-files-shortcuts.$$"
+    trap 'rm -f "$shortcut_tmp"' EXIT HUP INT TERM
+    : > "$shortcut_tmp"
+    add_default_shortcuts
+    add_custom_shortcuts
+    add_media_shortcuts
+    printf '{"ok":true,"shortcuts":['
+    print_shortcuts
+    printf ']}\n'
+}
+
 default_place_seen() {
     target_real="$1"
     for default_place in \
@@ -487,15 +522,7 @@ snapshot() {
         done
     fi
 
-    add_shortcut "Home" "$HOME"
-    add_shortcut "Desktop" "$HOME/Desktop"
-    add_shortcut "Downloads" "$HOME/Downloads"
-    add_shortcut "Documents" "$HOME/Documents"
-    add_shortcut "Pictures" "$HOME/Pictures"
-    mkdir -p "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
-    add_shortcut "Trash" "$HOME/.local/share/Trash/files"
-    add_custom_shortcuts
-    add_media_shortcuts
+    add_default_shortcuts
 
     printf '{"ok":true,'
     printf '"message":%s,' "$(json_string "Loaded $(safe_bytes_label "$path")")"
@@ -505,16 +532,7 @@ snapshot() {
     printf '"parent_token":%s,' "$(json_string "$(path_token "$parent")")"
 
     printf '"shortcuts":['
-    first=true
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        if [ "$first" = true ]; then
-            first=false
-        else
-            printf ','
-        fi
-        printf '%s' "$line"
-    done < "$shortcut_tmp"
+    print_shortcuts
     printf '],'
 
     printf '"entries":['
@@ -976,6 +994,9 @@ action="${1:-snapshot}"
 case "$action" in
     snapshot)
         snapshot "${2:-$HOME}"
+        ;;
+    shortcuts)
+        discover_shortcuts
         ;;
     open)
         open_path "${2:-}"
